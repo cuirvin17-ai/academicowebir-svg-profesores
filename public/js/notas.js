@@ -473,7 +473,7 @@ function colorNotaValor(v) {
 function notaTexto(nota) {
     if (nota === null || nota === undefined || nota === '') return '';
     const n = parseFloat(nota);
-    return isNaN(n) ? '' : n.toFixed(1);
+    return isNaN(n) ? '' : n.toFixed(2);
 }
 
 async function cargarTablaNotas() {
@@ -784,7 +784,7 @@ async function cargarTablaNotas() {
                 const comentario = t && t.comentario ? t.comentario : '';
                 const tieneComentario = comentario ? 'text-warning' : '';
                 taskInputs += `<td class="text-center position-relative" style="${estiloTareas}">
-                    <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${val}" data-tipo="tarea" data-idx="${i}" data-estudiante="${est.id}" data-nota-id="${tareaId}" onchange="calcularFila(this)" ${disabledTareas}>
+                    <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${val}" data-tipo="tarea" data-idx="${i}" data-estudiante="${est.id}" data-nota-id="${tareaId}" onchange="calcularFila(this)" ${disabledTareas}>
                     <i class="fas fa-comment ${tieneComentario} position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                         data-nota-id="${tareaId}"
                         data-estudiante="${est.nombres_apellidos}"
@@ -891,7 +891,7 @@ async function cargarTablaNotas() {
                     <td class="text-center fw-bold prom-tareas ${pctT > 0 ? colorNotaValor(promTareas) : 'text-muted'}" data-est="${est.id}">${pctT > 0 ? promTareas : '<s>-</s>'}</td>
                     <td class="text-center text-primary fw-bold pct-tareas" data-est="${est.id}">${pctT > 0 ? pctTareasVal : ''}</td>
                     <td class="text-center position-relative" style="${estiloProy}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${proyNota}" data-tipo="proyecto" data-idx="0" data-estudiante="${est.id}" data-nota-id="${proyNotaId}" onchange="calcularFila(this)" ${disabledProy}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${proyNota}" data-tipo="proyecto" data-idx="0" data-estudiante="${est.id}" data-nota-id="${proyNotaId}" onchange="calcularFila(this)" ${disabledProy}>
                         <i class="fas fa-comment ${tieneProyNotaCom} position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${proyNotaId}"
                             data-estudiante="${est.nombres_apellidos}"
@@ -900,7 +900,7 @@ async function cargarTablaNotas() {
                             onclick="abrirComentario(this)"></i>
                     </td>
                     <td class="text-center position-relative" style="${estiloProy}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${proyDeberRec}" data-tipo="proyecto" data-idx="1" data-estudiante="${est.id}" data-nota-id="${proyDeberRecId}" onchange="calcularFila(this)" ${disabledProy}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${proyDeberRec}" data-tipo="proyecto" data-idx="1" data-estudiante="${est.id}" data-nota-id="${proyDeberRecId}" onchange="calcularFila(this)" ${disabledProy}>
                         <i class="fas fa-comment position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${proyDeberRecId}"
                             data-estudiante="${est.nombres_apellidos}"
@@ -909,7 +909,7 @@ async function cargarTablaNotas() {
                             onclick="abrirComentario(this)"></i>
                     </td>
                     <td class="text-center position-relative" style="${estiloProy}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${proyRec}" data-tipo="proyecto" data-idx="2" data-estudiante="${est.id}" data-nota-id="${proyRecId}" onchange="calcularFila(this)" ${disabledProy}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${proyRec}" data-tipo="proyecto" data-idx="2" data-estudiante="${est.id}" data-nota-id="${proyRecId}" onchange="calcularFila(this)" ${disabledProy}>
                         <i class="fas fa-comment position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${proyRecId}"
                             data-estudiante="${est.nombres_apellidos}"
@@ -920,7 +920,7 @@ async function cargarTablaNotas() {
                     <td class="text-center text-primary fw-bold pct-proyecto ${pctP > 0 ? colorNotaValor(proyFinal) : 'text-muted'}" data-est="${est.id}">${pctP > 0 ? proyFinal : '<s>-</s>'}</td>
                     <td class="text-center text-primary fw-bold pct-proyecto-pct" data-est="${est.id}">${pctP > 0 ? pctProyVal : ''}</td>
                     <td class="text-center position-relative" style="${estiloExam}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${examNota}" data-tipo="examen" data-idx="0" data-estudiante="${est.id}" data-nota-id="${examNotaId}" onchange="calcularFila(this)" ${disabledExam}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${examNota}" data-tipo="examen" data-idx="0" data-estudiante="${est.id}" data-nota-id="${examNotaId}" onchange="calcularFila(this)" ${disabledExam}>
                         <i class="fas fa-comment ${tieneExamNotaCom} position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${examNotaId}"
                             data-estudiante="${est.nombres_apellidos}"
@@ -929,7 +929,7 @@ async function cargarTablaNotas() {
                             onclick="abrirComentario(this)"></i>
                     </td>
                     <td class="text-center position-relative" style="${estiloExam}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${examDre}" data-tipo="examen" data-idx="1" data-estudiante="${est.id}" data-nota-id="${examDreId}" onchange="calcularFila(this)" ${disabledExam}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${examDre}" data-tipo="examen" data-idx="1" data-estudiante="${est.id}" data-nota-id="${examDreId}" onchange="calcularFila(this)" ${disabledExam}>
                         <i class="fas fa-comment position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${examDreId}"
                             data-estudiante="${est.nombres_apellidos}"
@@ -938,7 +938,7 @@ async function cargarTablaNotas() {
                             onclick="abrirComentario(this)"></i>
                     </td>
                     <td class="text-center position-relative" style="${estiloExam}">
-                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.1" value="${examEr}" data-tipo="examen" data-idx="2" data-estudiante="${est.id}" data-nota-id="${examErId}" onchange="calcularFila(this)" ${disabledExam}>
+                        <input type="number" class="form-control form-control-sm nota-input text-center" style="width:60px" min="0" max="10" step="0.01" value="${examEr}" data-tipo="examen" data-idx="2" data-estudiante="${est.id}" data-nota-id="${examErId}" onchange="calcularFila(this)" ${disabledExam}>
                         <i class="fas fa-comment position-absolute btn-comentario" style="top:2px;right:2px;font-size:10px;cursor:pointer"
                             data-nota-id="${examErId}"
                             data-estudiante="${est.nombres_apellidos}"
