@@ -509,6 +509,9 @@ async function cargarTablaNotas() {
             `;
 
             const avgT1 = [], avgT2 = [], avgT3 = [], avgPF = [];
+            // Indica si el estudiante tiene al menos una nota en cada trimestre
+            // (para no contar como 0.00 a quien no tiene notas)
+            const hayDatosTrim = [false, false, false];
             let supletCount = 0, perdidaCount = 0;
 
             for (const est of estudiantes) {
@@ -560,10 +563,19 @@ async function cargarTablaNotas() {
                                 notaTrim = divLocal === 100 ? sumaLocal : sumaLocal * 100 / divLocal;
                             }
                         }
+                        const hayDatosTrimLocal =
+                            tareasConNota.length > 0 ||
+                            proyNota.length > 0 || proyDR.length > 0 || proyPR.length > 0 ||
+                            examNota.length > 0 || examDRE.length > 0 || examER.length > 0;
+                        hayDatosTrim[t - 1] = hayDatosTrimLocal;
+
                         promediosTrimestrales[t - 1] = notaTrim;
-                        if (t === 1) avgT1.push(notaTrim);
-                        else if (t === 2) avgT2.push(notaTrim);
-                        else avgT3.push(notaTrim);
+                        // Solo se promedia si el estudiante tiene notas y no está inactivo
+                        if (!esInactivoPF && hayDatosTrim[t - 1]) {
+                            if (t === 1) avgT1.push(notaTrim);
+                            else if (t === 2) avgT2.push(notaTrim);
+                            else avgT3.push(notaTrim);
+                        }
                     } catch (err) {
                         promediosTrimestrales[t - 1] = 0;
                     }
@@ -572,7 +584,8 @@ async function cargarTablaNotas() {
                 const tieneAlgunaNota = promediosTrimestrales.some(n => n > 0);
                 const promedioFinal = tieneAlgunaNota ? promediosTrimestrales.reduce((a, b) => a + b, 0) / promediosTrimestrales.filter(n => n > 0).length : 0;
                 if (!esInactivoPF) {
-                    avgPF.push(promedioFinal);
+                    // Solo entra al promedio final quien tiene notas en al menos un trimestre
+                    if (hayDatosTrim.some(v => v)) avgPF.push(promedioFinal);
                     if (promedioFinal >= 4.01 && promedioFinal <= 6.99) supletCount++;
                     else if (promedioFinal > 0 && promedioFinal < 4) perdidaCount++;
                 }
@@ -600,7 +613,7 @@ async function cargarTablaNotas() {
                 tbody.innerHTML += row;
             }
 
-            const avg = arr => arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : '0.00';
+            const avg = arr => arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : '-';
             tbody.innerHTML += `
                 <tr class="table-secondary fw-bold">
                     <td>PROMEDIOS</td>
@@ -976,41 +989,104 @@ async function cargarTablaNotas() {
                 const examenesPorIndice = {};
                 examenes.forEach(e => { examenesPorIndice[e.indice || 0] = e; });
 
-            const tareasConNota = Object.values(tareasPorIndice).filter(t => t.nota !== null && t.nota !== undefined && !isNaN(parseFloat(t.nota)));
-                const promT = tareasConNota.length > 0 && tareasCount > 0 ? (tareasConNota.reduce((s, t) => s + parseFloat(t.nota), 0) / tareasCount) : 0;
-                promTareasArr.push(promT);
-                promTareasPctArr.push(promT * porcentajes.promedio_tareas / 100);
+                const tareasConNota = Object.values(tareasPorIndice).filter(t => t.nota !== null && t.nota !== undefined && !isNaN(parseFloat(t.nota)));
+                const r2 = v => parseFloat(parseFloat(v).toFixed(2));
+                // Devuelve la nota solo si existe y no está vacía (null)
+                const notaDe = (obj, i) => {
+                    const n = obj[i];
+                    return (n && n.nota !== null && n.nota !== undefined && !isNaN(parseFloat(n.nota))) ? parseFloat(n.nota) : null;
+                };
 
-                const pN = proyectosPorIndice[0] ? parseFloat(proyectosPorIndice[0].nota) || 0 : 0;
-                const pDR = proyectosPorIndice[1] ? parseFloat(proyectosPorIndice[1].nota) || 0 : 0;
-                const pPR = proyectosPorIndice[2] ? parseFloat(proyectosPorIndice[2].nota) || 0 : 0;
-                proyNotaArr.push(pN); proyDRArr.push(pDR); proyPRArr.push(pPR);
-                const pFinal = Math.max(pN, (pN + pDR + pPR) / 3);
-                proyFinalArr.push(pFinal);
-                proyPctArr.push(pFinal * porcentajes.proyecto / 100);
+                // Promedio de clase: solo se promedia si el estudiante tiene notas
+                const promT = tareasConNota.length > 0 && tareasCount > 0 ? (tareasConNota.reduce((s, t) => s + parseFloat(t.nota), 0) / tareasCount) : null;
+                if (promT !== null) {
+                    promTareasArr.push(promT);
+                    promTareasPctArr.push(promT * porcentajes.promedio_tareas / 100);
+                }
 
-                const eN = examenesPorIndice[0] ? parseFloat(examenesPorIndice[0].nota) || 0 : 0;
-                const eDR = examenesPorIndice[1] ? parseFloat(examenesPorIndice[1].nota) || 0 : 0;
-                const eER = examenesPorIndice[2] ? parseFloat(examenesPorIndice[2].nota) || 0 : 0;
-                examNotaArr.push(eN); examDREArr.push(eDR); examERArr.push(eER);
-                const eFinal = Math.max(eN, (eN + eDR + eER) / 3);
-                examFinalArr.push(eFinal);
-                examPctArr.push(eFinal * porcentajes.examen / 100);
+                const pN = notaDe(proyectosPorIndice, 0);
+                const pDR = notaDe(proyectosPorIndice, 1);
+                const pPR = notaDe(proyectosPorIndice, 2);
+                if (pN !== null) proyNotaArr.push(pN);
+                if (pDR !== null) proyDRArr.push(pDR);
+                if (pPR !== null) proyPRArr.push(pPR);
+                const proyVals = [pN, pDR, pPR].filter(v => v !== null);
+                let pFinal = null;
+                if (proyVals.length > 0) {
+                    const proyProm = proyVals.reduce((s, v) => s + v, 0) / proyVals.length;
+                    pFinal = (pN !== null && proyProm < pN) ? pN : (proyProm > 0 ? proyProm : null);
+                }
+                if (pFinal !== null) {
+                    proyFinalArr.push(pFinal);
+                    proyPctArr.push(pFinal * porcentajes.proyecto / 100);
+                }
 
-                const nf = (promT * porcentajes.promedio_tareas + pFinal * porcentajes.proyecto + eFinal * porcentajes.examen) / 100;
-                if (pFinal > 0 && eFinal > 0) notaFinalArr.push(nf);
+                const eN = notaDe(examenesPorIndice, 0);
+                const eDR = notaDe(examenesPorIndice, 1);
+                const eER = notaDe(examenesPorIndice, 2);
+                if (eN !== null) examNotaArr.push(eN);
+                if (eDR !== null) examDREArr.push(eDR);
+                if (eER !== null) examERArr.push(eER);
+                const examVals = [eN, eDR, eER].filter(v => v !== null);
+                let eFinal = null;
+                if (examVals.length > 0) {
+                    const examProm = examVals.reduce((s, v) => s + v, 0) / examVals.length;
+                    eFinal = (eN !== null && examProm < eN) ? eN : (examProm > 0 ? examProm : null);
+                }
+                if (eFinal !== null) {
+                    examFinalArr.push(eFinal);
+                    examPctArr.push(eFinal * porcentajes.examen / 100);
+                }
+
+                // Nota final: mismas condiciones que la fila del estudiante,
+                // solo se promedia a quien tiene todas las notas requeridas
+                const pctT = porcentajes.promedio_tareas ?? 0;
+                const pctP = porcentajes.proyecto ?? 0;
+                const pctE = porcentajes.examen ?? 0;
+                const promTdisp = promT !== null ? r2(promT) : null;
+                const pctTdisp = promTdisp !== null ? r2(promTdisp * pctT / 100) : null;
+                const proyDisp = pFinal !== null ? r2(pFinal) : null;
+                const pctPdisp = proyDisp !== null ? r2(proyDisp * pctP / 100) : null;
+                const examDisp = eFinal !== null ? r2(eFinal) : null;
+                const pctEdisp = examDisp !== null ? r2(examDisp * pctE / 100) : null;
+                const tieneTareas = promT !== null;
+                const tieneProy = pFinal !== null;
+                const tieneExam = eFinal !== null;
+
+                let nf = null;
+                if (pctT > 0 && pctP > 0 && pctE > 0) {
+                    if (tieneProy && tieneExam && tieneTareas) nf = pctTdisp + pctPdisp + pctEdisp;
+                } else if (pctT > 0 && pctP > 0 && pctE === 0) {
+                    if (tieneProy && tieneTareas) nf = (pctTdisp + pctPdisp) * 100 / (pctT + pctP);
+                } else if (pctT > 0 && pctP === 0 && pctE > 0) {
+                    if (tieneExam && tieneTareas) nf = (pctTdisp + pctEdisp) * 100 / (pctT + pctE);
+                } else if (pctT === 0 && pctP > 0 && pctE > 0) {
+                    if (tieneProy && tieneExam) nf = (pctPdisp + pctEdisp) * 100 / (pctP + pctE);
+                } else if (pctT > 0 && pctP === 0 && pctE === 0) {
+                    if (tieneTareas) nf = promTdisp;
+                } else if (pctT === 0 && pctP > 0 && pctE === 0) {
+                    if (tieneProy) nf = proyDisp;
+                } else if (pctT === 0 && pctP === 0 && pctE > 0) {
+                    if (tieneExam) nf = examDisp;
+                }
+                if (nf !== null) notaFinalArr.push(nf);
             }
 
-            const avg = arr => arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : '0.00';
-            const total = estudiantes.length;
+            const avg = arr => arr.length > 0 ? (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : '-';
 
             let tareasCols = '';
             for (let i = 0; i < tareasCount; i++) {
-                tareasCols += `<td class="text-center fw-bold bg-light">${avg(Array(total).fill(0).map((_, j) => {
-                    const notas = notasExistentes[estudiantes[j].id] || [];
-                    const t = notas.filter(n => n.tipo === 'tarea' && n.indice === i);
-                    return t.length > 0 ? parseFloat(t[0].nota) || 0 : 0;
-                }))}</td>`;
+                // Promedio de la columna: solo estudiantes activos con nota en esa tarea
+                const vals = [];
+                for (const est of estudiantes) {
+                    if (est.activo === 0) continue;
+                    const notas = notasExistentes[est.id] || [];
+                    const t = notas.find(n => n.tipo === 'tarea' && (n.indice || 0) === i);
+                    if (t && t.nota !== null && t.nota !== undefined && !isNaN(parseFloat(t.nota))) {
+                        vals.push(parseFloat(t.nota));
+                    }
+                }
+                tareasCols += `<td class="text-center fw-bold bg-light">${avg(vals)}</td>`;
             }
 
             const row = `
