@@ -135,6 +135,190 @@ async function sincronizarAsignaciones(db, opciones) {
 }
 
 /**
+ * Cuantas columnas de tareas tiene una materia en un trimestre.
+ * Se basa, por este orden, en:
+ *  - los nombres que el docente guardo (se ignoran los por defecto T1, T2...
+ *    porque el sistema los crea solo al abrir la tabla)
+ *  - las notas que ya tienen los demas alumnos de esa materia
+ *  - si no hay nada de lo anterior, en la cantidad de nombres guardados
+ * `excluirEstudianteId` evita que las notas del alumno que se esta moviendo
+ * cuenten como si fueran una tarea de mas del curso nuevo.
+ */
+async function numeroDeTareas(db, materiaId, trimestre, excluirEstudianteId) {
+    const [nombres] = await db.query(
+        'SELECT indice, nombre FROM tareas_nombres WHERE materia_id = ? AND trimestre = ?',
+        [materiaId, trimestre]
+    );
+
+    let maxNombrePropio = 0;
+    for (const n of nombres) {
+        const idx = parseInt(n.indice) || 0;
+        const nombre = String(n.nombre || '').trim();
+        if (nombre && nombre !== `T${idx}` && idx > maxNombrePropio) maxNombrePropio = idx;
+    }
+
+    let sql = `SELECT MAX(n.indice) AS maxIdx
+               FROM notas n
+               INNER JOIN grupos g ON g.id = n.grupo_id
+               WHERE g.materia_id = ? AND n.trimestre = ? AND n.tipo = 'tarea'`;
+    const params = [materiaId, trimestre];
+    if (excluirEstudianteId) {
+        sql += ' AND g.estudiante_id <> ?';
+        params.push(excluirEstudianteId);
+    }
+    const [r] = await db.query(sql, params);
+    const maxIdx = r[0] ? r[0].maxIdx : null;
+    const maxPorNotas = (maxIdx === null || maxIdx === undefined) ? 0 : (parseInt(maxIdx) + 1);
+
+    let total = Math.max(maxNombrePropio, maxPorNotas);
+    if (total === 0 && nombres.length > 0) total = nombres.length;
+    return total;
+}
+
+/**
+ * Deja exactamente `nTareas` notas de tarea en un grupo/trimestre.
+ *  - Si `usarPromedio` es true, cada casillero recibe el PROMEDIO de clase que
+ *    tenia el estudiante, de modo que su promedio no cambia al ajustarse a las
+ *    tareas del curso nuevo (nunca se crea una columna de mas).
+ *  - Si es false se conservan las notas que ya existian y solo se quitan las
+ *    columnas de mas.
+ *  - Los comentarios NUNCA se pierden: los de las tareas eliminadas se anexan
+ *    a la ultima tarea que queda.
+ */
+async function condensarNotasDeTarea(db, opciones) {
+    const { grupoId, trimestre, nTareas, nTareasOrigen, usarPromedio = true } = opciones;
+    if (!nTareas || nTareas <= 0) return 0;
+
+    const [filas] = await db.query(
+        `SELECT id, indice, nota, comentario FROM notas
+         WHERE grupo_id = ? AND trimestre = ? AND tipo = 'tarea'
+         ORDER BY indice`,
+        [grupoId, trimestre]
+    );
+    if (filas.length === 0) return 0;
+
+    const esNota = v => v !== null && v !== undefined && !isNaN(parseFloat(v));
+    const conNota = filas.filter(f => esNota(f.nota));
+
+    let maxIdx = -1;
+    filas.forEach(f => {
+        const i = parseInt(f.indice) || 0;
+        if (i > maxIdx) maxIdx = i;
+    });
+
+    // Promedio de clase del alumno en el curso anterior (suma / columnas que tenia)
+    let promedio = null;
+    if (usarPromedio && conNota.length > 0) {
+        const columnasOrigen = (nTareasOrigen && nTareasOrigen > 0) ? nTareasOrigen : (maxIdx + 1);
+        const suma = conNota.reduce((s, f) => s + parseFloat(f.nota), 0);
+        promedio = Math.round((suma / columnasOrigen) * 100) / 100;
+    }
+
+    const porIndice = new Map();
+    filas.forEach(f => porIndice.set(parseInt(f.indice) || 0, f));
+
+    // Comentario final de cada casillero (conservando los existentes)
+    const comentarios = new Map();
+    filas.forEach(f => {
+        const c = f.comentario ? String(f.comentario).trim() : '';
+        if (c) comentarios.set(parseInt(f.indice) || 0, c);
+    });
+
+    const comentariosFinales = new Map();
+    comentarios.forEach((c, i) => { if (i < nTareas) comentariosFinales.set(i, c); });
+
+    // Los comentarios de las tareas que se eliminan no se pierden:
+    // se anexan a la ultima tarea que queda
+    const comentariosHuerfanos = [];
+    comentarios.forEach((c, i) => { if (i >= nTareas) comentariosHuerfanos.push(c); });
+    if (comentariosHuerfanos.length > 0) {
+        const ult = nTareas - 1;
+        const base = comentariosFinales.get(ult) || '';
+        comentariosFinales.set(ult, base ? `${base} | ${comentariosHuerfanos.join(' | ')}` : comentariosHuerfanos.join(' | '));
+    }
+
+    let tocadas = 0;
+    for (let i = 0; i < nTareas; i++) {
+        const fila = porIndice.get(i);
+        const comentario = comentariosFinales.has(i) ? comentariosFinales.get(i) : null;
+        const valor = (promedio !== null)
+            ? promedio
+            : (fila && esNota(fila.nota) ? fila.nota : null);
+
+        if (fila) {
+            await db.query('UPDATE notas SET nota = ?, comentario = ? WHERE id = ?', [valor, comentario, fila.id]);
+            tocadas++;
+        } else if (valor !== null || comentario) {
+            await db.query(
+                `INSERT INTO notas (grupo_id, trimestre, tipo, indice, nota, comentario, fecha_registro)
+                 VALUES (?, ?, 'tarea', ?, ?, ?, CURDATE())`,
+                [grupoId, trimestre, i, valor, comentario]
+            );
+            tocadas++;
+        }
+    }
+
+    // Eliminar las tareas de mas: su promedio ya quedo repartido arriba
+    for (const f of filas) {
+        if ((parseInt(f.indice) || 0) >= nTareas) {
+            await db.query('DELETE FROM notas WHERE id = ?', [f.id]);
+            tocadas++;
+        }
+    }
+    return tocadas;
+}
+
+/**
+ * Mueve todas las notas de un grupo a otro. Si en el destino ya existe una
+ * nota para el mismo casillero, se conserva la del curso nuevo (si tiene nota)
+ * y los comentarios de ambas se unen: nunca se pierde ninguno.
+ */
+async function migrarNotasAlGrupo(db, grupoOrigen, grupoDestino) {
+    const [origen] = await db.query('SELECT * FROM notas WHERE grupo_id = ?', [grupoOrigen]);
+    if (origen.length === 0) return 0;
+
+    const [destino] = await db.query('SELECT * FROM notas WHERE grupo_id = ?', [grupoDestino]);
+    const clave = n => `${n.trimestre}|${n.tipo}|${parseInt(n.indice) || 0}`;
+    const mapaDestino = new Map(destino.map(d => [clave(d), d]));
+
+    const esNota = v => v !== null && v !== undefined && !isNaN(parseFloat(v));
+    let movidas = 0;
+
+    for (const o of origen) {
+        const d = mapaDestino.get(clave(o));
+        if (!d) {
+            await db.query('UPDATE notas SET grupo_id = ? WHERE id = ?', [grupoDestino, o.id]);
+            movidas++;
+        } else {
+            const valor = esNota(d.nota) ? d.nota : (esNota(o.nota) ? o.nota : null);
+            const cD = d.comentario ? String(d.comentario).trim() : '';
+            const cO = o.comentario ? String(o.comentario).trim() : '';
+            const com = (cD && cO && cD !== cO) ? `${cD} | ${cO}` : (cD || cO || null);
+            await db.query('UPDATE notas SET nota = ?, comentario = ? WHERE id = ?', [valor, com, d.id]);
+            await db.query('DELETE FROM notas WHERE id = ?', [o.id]);
+            movidas++;
+        }
+    }
+    return movidas;
+}
+
+/**
+ * Borra los nombres de tareas que quedaron "fantasma" despues de un cambio
+ * de curso: solo los que son los por defecto (T5, T6...) y estan despues de
+ * la ultima tarea real del curso. Los nombres personalizados jamas se tocan.
+ */
+async function limpiarNombresFantasma(db, { materiaId, curso, paralelo, trimestre, nTareas }) {
+    if (!nTareas || nTareas <= 0 || !curso || !paralelo) return 0;
+    const [r] = await db.query(
+        `DELETE FROM tareas_nombres
+         WHERE materia_id = ? AND curso = ? AND paralelo = ? AND trimestre = ?
+           AND indice > ? AND nombre = CONCAT('T', indice)`,
+        [materiaId, curso, paralelo, trimestre, nTareas]
+    );
+    return r.affectedRows;
+}
+
+/**
  * Reasigna un alumno que cambio de curso/paralelo/especialidad.
  * - agrega las materias nuevas
  * - migra las notas al grupo nuevo cuando la misma materia existe en el curso nuevo
@@ -188,12 +372,55 @@ async function reasignarEstudiante(db, est) {
             grupoDestinoId = ins.insertId;
         }
 
-        // Mover las notas del grupo viejo al nuevo (no se pierde ninguna)
-        const [mov] = await db.query(
-            'UPDATE notas SET grupo_id = ? WHERE grupo_id = ?',
-            [grupoDestinoId, v.grupo_id]
+        // Trimestres con notas en el grupo viejo y cuantas tareas tenia el
+        // curso anterior en cada uno (se calcula ANTES de mover las notas)
+        const [trimsOrigen] = await db.query(
+            'SELECT DISTINCT trimestre FROM notas WHERE grupo_id = ?', [v.grupo_id]
         );
-        notasMigradas += mov.affectedRows;
+        const columnasOrigen = new Map();
+        for (const t of trimsOrigen) {
+            columnasOrigen.set(t.trimestre, await numeroDeTareas(db, v.materia_id, t.trimestre));
+        }
+
+        // Trimestres donde el curso nuevo ya tiene notas de tarea: ahi no se
+        // sobrescriben, solo se ajusta la cantidad de columnas
+        const [gradosDestino] = await db.query(
+            `SELECT DISTINCT trimestre FROM notas
+             WHERE grupo_id = ? AND tipo = 'tarea' AND nota IS NOT NULL`,
+            [grupoDestinoId]
+        );
+        const conNotasDestino = new Set(gradosDestino.map(r => r.trimestre));
+
+        // Mover las notas del grupo viejo al nuevo (no se pierde ninguna)
+        notasMigradas += await migrarNotasAlGrupo(db, v.grupo_id, grupoDestinoId);
+
+        // Ajustar las tareas a las que tiene el curso nuevo. El promedio de
+        // clase del alumno se repite en las tareas que quedan, de modo que no
+        // se crea una columna de mas ni cambia su promedio.
+        for (const t of trimsOrigen) {
+            const nDestino = await numeroDeTareas(db, destino.id, t.trimestre, estudiante_id);
+            if (nDestino > 0) {
+                await condensarNotasDeTarea(db, {
+                    grupoId: grupoDestinoId,
+                    trimestre: t.trimestre,
+                    nTareas: nDestino,
+                    nTareasOrigen: columnasOrigen.get(t.trimestre),
+                    usarPromedio: !conNotasDestino.has(t.trimestre)
+                });
+            }
+            await limpiarNombresFantasma(db, {
+                materiaId: destino.id, curso, paralelo,
+                trimestre: t.trimestre, nTareas: nDestino
+            });
+
+            // Recalcular el promedio guardado del alumno en el curso nuevo
+            try {
+                const { calcularPromedio } = require('../routes/notas');
+                await calcularPromedio(db, grupoDestinoId, t.trimestre);
+            } catch (e) {
+                console.log('No se pudo recalcular el promedio:', e.message);
+            }
+        }
 
         await db.query('DELETE FROM grupos WHERE id = ?', [v.grupo_id]);
     }
@@ -206,5 +433,9 @@ module.exports = {
     asignarEstudianteAMaterias,
     asignarLoteAMaterias,
     sincronizarAsignaciones,
-    reasignarEstudiante
+    reasignarEstudiante,
+    numeroDeTareas,
+    condensarNotasDeTarea,
+    migrarNotasAlGrupo,
+    limpiarNombresFantasma
 };
