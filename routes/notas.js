@@ -218,19 +218,89 @@ router.get('/grupos', async (req, res) => {
 });
 
 // Obtener estudiantes por curso y materia (para notas)
+// ?trimestre=1|2|3 -> devuelve `activo` efectivo (global + estado por materia
+// y trimestre). Sin trimestre -> solo el estado global.
 router.get('/curso/:curso/paralelo/:paralelo/materia/:materia_id/estudiantes', async (req, res) => {
     const db = req.db;
     const { curso, paralelo, materia_id } = req.params;
+    const trimestre = req.query.trimestre ? parseInt(req.query.trimestre) : null;
     try {
+        let activoEfectivo = 'e.activo';
+        let joinEstado = '';
+        // OJO: el placeholder del JOIN (trimestre) va ANTES que los del WHERE
+        const params = [];
+        if (trimestre && trimestre >= 1 && trimestre <= 3) {
+            activoEfectivo = 'CASE WHEN e.activo = 0 OR eme.activo = 0 THEN 0 ELSE 1 END';
+            joinEstado = `LEFT JOIN estudiante_materia_estado eme
+                    ON eme.estudiante_id = e.id AND eme.materia_id = m.id AND eme.trimestre = ?`;
+            params.push(trimestre);
+        }
+        params.push(curso, paralelo, materia_id);
         const [rows] = await db.query(`
-            SELECT DISTINCT e.id, e.cedula, e.nombres_apellidos, e.discapacidad, e.activo, g.id as grupo_id
+            SELECT DISTINCT e.id, e.cedula, e.nombres_apellidos, e.discapacidad,
+                   e.activo as activo_global, ${activoEfectivo} as activo, g.id as grupo_id
             FROM estudiantes e
             INNER JOIN grupos g ON e.id = g.estudiante_id
             INNER JOIN materias m ON g.materia_id = m.id
+            ${joinEstado}
             WHERE m.curso = ? AND m.paralelo = ? AND m.id = ?
             ORDER BY e.nombres_apellidos
-        `, [curso, paralelo, materia_id]);
+        `, params);
         res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Estados (inactivos) de los estudiantes de una materia, por trimestre.
+// Se usa en la vista de Promedio Final, que muestra los 3 trimestres juntos.
+router.get('/estados', async (req, res) => {
+    const db = req.db;
+    const { materia_id } = req.query;
+    if (!materia_id) return res.status(400).json({ error: 'Falta materia_id' });
+    try {
+        const [rows] = await db.query(
+            'SELECT estudiante_id, trimestre, activo FROM estudiante_materia_estado WHERE materia_id = ?',
+            [materia_id]
+        );
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Activar/inactivar un estudiante en una materia y trimestre (lo hace el docente)
+router.post('/estado-estudiante', async (req, res) => {
+    const db = req.db;
+    const user = req.session.user;
+    const { estudiante_id, materia_id, trimestre, activo } = req.body;
+    const trim = parseInt(trimestre);
+    if (!estudiante_id || !materia_id || !(trim >= 1 && trim <= 3) || activo === undefined) {
+        return res.status(400).json({ error: 'Datos incompletos' });
+    }
+    try {
+        // El docente solo puede cambiar el estado en SUS materias
+        if (user.rol === 'docente') {
+            const [mat] = await db.query('SELECT docente_id FROM materias WHERE id = ?', [materia_id]);
+            if (mat.length === 0 || mat[0].docente_id !== user.id) {
+                return res.status(403).json({ error: 'No tienes permiso sobre esta materia' });
+            }
+        }
+        if (activo) {
+            // Activar: borrar la fila (sin fila = activo)
+            await db.query(
+                'DELETE FROM estudiante_materia_estado WHERE estudiante_id = ? AND materia_id = ? AND trimestre = ?',
+                [estudiante_id, materia_id, trim]
+            );
+        } else {
+            await db.query(
+                `INSERT INTO estudiante_materia_estado (estudiante_id, materia_id, trimestre, activo)
+                 VALUES (?, ?, ?, 0)
+                 ON DUPLICATE KEY UPDATE activo = 0`,
+                [estudiante_id, materia_id, trim]
+            );
+        }
+        res.json({ message: activo ? 'Estudiante activado' : 'Estudiante inactivado' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -497,7 +567,10 @@ router.get('/grupo/:grupo_id/promedios', async (req, res) => {
             FROM promedios_trimestrales pt
             INNER JOIN grupos g ON pt.grupo_id = g.id
             INNER JOIN estudiantes e ON g.estudiante_id = e.id AND e.activo = 1
-            WHERE pt.grupo_id = ?
+            LEFT JOIN estudiante_materia_estado eme
+                   ON eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                  AND eme.trimestre = pt.trimestre AND eme.activo = 0
+            WHERE pt.grupo_id = ? AND eme.id IS NULL
             ORDER BY pt.trimestre, e.nombres_apellidos
         `, [grupo_id]);
         res.json(rows);

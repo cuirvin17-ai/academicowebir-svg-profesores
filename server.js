@@ -255,6 +255,33 @@ app.use('/api/tutor', requireAuth, injectDB, tutorRoutes);
         console.log('Migración tareas_nombres:', err.message);
     }
 
+    // Migración: estado (activo/inactivo) del estudiante POR MATERIA y TRIMESTRE.
+    // Solo se guardan filas cuando el docente lo inactiva; sin fila = activo.
+    // Un estudiante inactivado asi NO entra en los promedios ni en los informes
+    // de esa materia en ese trimestre (el estado global `estudiantes.activo`
+    // no se toca).
+    try {
+        const db = getPool();
+        await db.query(`CREATE TABLE IF NOT EXISTS estudiante_materia_estado (
+            id INT NOT NULL AUTO_INCREMENT,
+            estudiante_id INT NOT NULL,
+            materia_id INT NOT NULL,
+            trimestre TINYINT NOT NULL,
+            activo TINYINT NOT NULL DEFAULT 0,
+            updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY unique_estado (estudiante_id, materia_id, trimestre),
+            KEY idx_estado_materia (materia_id, trimestre),
+            CONSTRAINT fk_estado_estudiante FOREIGN KEY (estudiante_id)
+                REFERENCES estudiantes (id) ON DELETE CASCADE,
+            CONSTRAINT fk_estado_materia FOREIGN KEY (materia_id)
+                REFERENCES materias (id) ON DELETE CASCADE
+        )`);
+        console.log('Migración: tabla estudiante_materia_estado verificada');
+    } catch (err) {
+        console.log('Migración estudiante_materia_estado:', err.message);
+    }
+
     // Migración: historial de comportamiento para tutores
     try {
         const db = getPool();

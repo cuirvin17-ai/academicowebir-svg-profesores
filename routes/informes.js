@@ -68,8 +68,13 @@ router.get('/acta/:grupo_id/trimestre/:trimestre', async (req, res) => {
             FROM grupos g
             INNER JOIN estudiantes e ON g.estudiante_id = e.id AND e.activo = 1
             WHERE g.nombre_grupo = ? AND g.materia_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM estudiante_materia_estado eme
+                  WHERE eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                    AND eme.trimestre = ? AND eme.activo = 0
+              )
             ORDER BY e.nombres_apellidos
-        `, [nombre_grupo, materia_id]);
+        `, [nombre_grupo, materia_id, trimestre]);
 
         const resultado = [];
         for (const est of estudiantes) {
@@ -184,8 +189,13 @@ router.get('/asignatura/:grupo_id/trimestre/:trimestre', async (req, res) => {
             FROM grupos g
             INNER JOIN estudiantes e ON g.estudiante_id = e.id AND e.activo = 1
             WHERE g.materia_id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM estudiante_materia_estado eme
+                  WHERE eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                    AND eme.trimestre = ? AND eme.activo = 0
+              )
             ORDER BY e.nombres_apellidos
-        `, [materia_id]);
+        `, [materia_id, trimestreUsado]);
 
         let dominan = 0, alcanzan = 0, proximos = 0, noAlcanzan = 0, sinExamen = 0;
         let promedioGeneral = 0;
@@ -342,6 +352,12 @@ router.get('/final/:grupo_id', async (req, res) => {
             FROM grupos g
             INNER JOIN estudiantes e ON g.estudiante_id = e.id AND e.activo = 1
             WHERE g.materia_id = ?
+              AND (
+                  SELECT COUNT(DISTINCT eme.trimestre)
+                  FROM estudiante_materia_estado eme
+                  WHERE eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                    AND eme.activo = 0
+              ) < 3
             ORDER BY e.nombres_apellidos
         `, [materia_id]);
 

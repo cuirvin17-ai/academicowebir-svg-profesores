@@ -483,7 +483,11 @@ async function cargarTablaNotas() {
     const esPromFinal = currentTrimestre === 'final';
     
     try {
-        const estudiantesRes = await fetch(`/api/notas/curso/${encodeURIComponent(currentCurso)}/paralelo/${encodeURIComponent(currentParalelo)}/materia/${currentMateriaId}/estudiantes`);
+        // Con trimestre (vista normal) se envía para que `activo` refleje el
+        // estado del estudiante en ESTA materia y trimestre. En Promedio Final
+        // no se envía y los estados por trimestre se cargan aparte.
+        const trimParam = esPromFinal ? '' : `?trimestre=${encodeURIComponent(currentTrimestre)}`;
+        const estudiantesRes = await fetch(`/api/notas/curso/${encodeURIComponent(currentCurso)}/paralelo/${encodeURIComponent(currentParalelo)}/materia/${currentMateriaId}/estudiantes${trimParam}`);
         const estudiantes = await estudiantesRes.json();
         estudiantesNotas = estudiantes;
         
@@ -493,6 +497,17 @@ async function cargarTablaNotas() {
         }
 
         if (esPromFinal) {
+            // Estados por trimestre que el docente haya cambiado en esta materia
+            // (sin fila en la tabla = activo en ese trimestre)
+            const estadosInactivos = new Set();
+            try {
+                const estRes = await fetch(`/api/notas/estados?materia_id=${encodeURIComponent(currentMateriaId)}`);
+                const estados = await estRes.json();
+                estados.filter(s => s.activo === 0)
+                       .forEach(s => estadosInactivos.add(`${s.estudiante_id}|${s.trimestre}`));
+            } catch (e) { /* sin estados = todos activos */ }
+            const trimActivoDe = (estId, t) => !estadosInactivos.has(`${estId}|${t}`);
+
             // Promedio Final: cargar notas de los 3 trimestres y calcular promedio
             const thead = document.getElementById('tablaNotasHead');
             thead.innerHTML = `
@@ -515,12 +530,17 @@ async function cargarTablaNotas() {
             let supletCount = 0, perdidaCount = 0;
 
             for (const est of estudiantes) {
-                const esInactivoPF = est.activo === 0;
+                // Inactivo global, o inactivado por el docente en los 3 trimestres
+                const inactivoGlobal = est.activo === 0;
+                const inactivoEnTodos = [1, 2, 3].every(t => !trimActivoDe(est.id, t));
+                const esInactivoPF = inactivoGlobal || inactivoEnTodos;
                 const promediosTrimestrales = [0, 0, 0];
                 await Promise.all([1, 2, 3].map(async (t) => {
                     try {
                         const notasRes = await fetch(`/api/notas/grupo/${est.grupo_id}/trimestre/${t}`);
                         const notas = await notasRes.json();
+                        // Activo en este trimestre de esta materia
+                        const trimActivo = !inactivoGlobal && trimActivoDe(est.id, t);
                         
                         const tareas = notas.filter(n => n.tipo === 'tarea');
                         const proyectos = notas.filter(n => n.tipo === 'proyecto');
@@ -567,11 +587,13 @@ async function cargarTablaNotas() {
                             tareasConNota.length > 0 ||
                             proyNota.length > 0 || proyDR.length > 0 || proyPR.length > 0 ||
                             examNota.length > 0 || examDRE.length > 0 || examER.length > 0;
-                        hayDatosTrim[t - 1] = hayDatosTrimLocal;
+                        // Inactivo en este trimestre: no aporta datos al promedio
+                        hayDatosTrim[t - 1] = hayDatosTrimLocal && trimActivo;
 
-                        promediosTrimestrales[t - 1] = notaTrim;
-                        // Solo se promedia si el estudiante tiene notas y no está inactivo
-                        if (!esInactivoPF && hayDatosTrim[t - 1]) {
+                        promediosTrimestrales[t - 1] = trimActivo ? notaTrim : 0;
+                        // Solo se promedia si el estudiante está activo en ese
+                        // trimestre de esta materia y tiene notas
+                        if (trimActivo && hayDatosTrim[t - 1]) {
                             if (t === 1) avgT1.push(notaTrim);
                             else if (t === 2) avgT2.push(notaTrim);
                             else avgT3.push(notaTrim);
@@ -779,7 +801,8 @@ async function cargarTablaNotas() {
             examenes.forEach(e => { examenesPorIndice[e.indice || 0] = e; });
 
             let taskInputs = '';
-            const esInactivo = est.activo === 0;
+            const esInactivo = est.activo === 0; // efectivo: global o en esta materia+trimestre
+            const inactivoGlobal = est.activo_global === 0;
             const disabledAttr = esInactivo ? 'disabled' : '';
             const estiloInactivo = esInactivo ? 'opacity:0.5;background:#e9ecef' : '';
             const estiloBloqueado = 'opacity:0.4;background:#e9ecef;pointer-events:none;';
@@ -897,9 +920,27 @@ async function cargarTablaNotas() {
                 else aprendizaje = 'Domina';
             }
 
+            // Botón para que el docente active/inactive al estudiante en ESTA
+            // materia y trimestre (no toca el estado global, que maneja Secretaría)
+            let botonEstado = '';
+            if (!inactivoGlobal) {
+                const inactivoMateria = esInactivo;
+                botonEstado = `
+                    <button type="button" class="btn btn-sm ${inactivoMateria ? 'btn-outline-success' : 'btn-outline-secondary'} ms-1"
+                        style="padding:0 6px;font-size:11px;vertical-align:middle"
+                        title="${inactivoMateria
+                            ? 'Reactivar: volver a tomarlo en los promedios e informes de esta materia'
+                            : 'Inactivar: NO tomarlo en los promedios ni en los informes de esta materia en este trimestre (sus notas no se borran)'}"
+                        onclick="toggleEstadoEstudiante(this)"
+                        data-estudiante="${est.id}"
+                        data-nuevo-estado="${inactivoMateria ? 1 : 0}">
+                        <i class="fas ${inactivoMateria ? 'fa-user-check' : 'fa-user-slash'}"></i>
+                    </button>`;
+            }
+
             const row = `
                 <tr data-estudiante="${est.id}" data-grupo-id="${est.grupo_id}" data-activo="${est.activo}" style="${estiloInactivo}">
-                    <td>${nombreEstudiante(est.nombres_apellidos, est.discapacidad)}${esInactivo ? ' <span class="badge bg-secondary">INACTIVO</span>' : ''}</td>
+                    <td>${nombreEstudiante(est.nombres_apellidos, est.discapacidad)}${esInactivo ? ' <span class="badge bg-secondary">INACTIVO</span>' : ''}${botonEstado}</td>
                     ${taskInputs}
                     <td class="text-center fw-bold prom-tareas ${pctT > 0 ? colorNotaValor(promTareas) : 'text-muted'}" data-est="${est.id}">${pctT > 0 ? promTareas : '<s>-</s>'}</td>
                     <td class="text-center text-primary fw-bold pct-tareas" data-est="${est.id}">${pctT > 0 ? pctTareasVal : ''}</td>
@@ -1302,6 +1343,45 @@ async function guardarNotas() {
     
     // Recargar tabla para reflejar cambios
     cargarTablaNotas();
+}
+
+// Activar/inactivar un estudiante en la materia y trimestre seleccionados.
+// El estudiante inactivado no entra en los promedios de la clase ni en los
+// informes/boletines de esa materia. Sus notas y comentarios NO se borran.
+async function toggleEstadoEstudiante(btn) {
+    const estId = btn.getAttribute('data-estudiante');
+    const nuevoEstado = parseInt(btn.getAttribute('data-nuevo-estado'));
+    const nombre = (btn.closest('tr').querySelector('td')?.innerText || '').replace('INACTIVO', '').trim();
+
+    const msg = nuevoEstado === 0
+        ? `¿Inactivar a ${nombre}?\n\n` +
+          'Dejará de tomarse en cuenta en los promedios de la clase y en los informes/boletines ' +
+          'de ESTA materia en este trimestre.\n\nSus notas y comentarios NO se borran; ' +
+          'puedes reactivarlo cuando quieras.'
+        : `¿Reactivar a ${nombre}?\n\nVolverá a tomarse en los promedios e informes de esta materia.`;
+    if (!confirm(msg)) return;
+
+    try {
+        const res = await fetch('/api/notas/estado-estudiante', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                estudiante_id: estId,
+                materia_id: currentMateriaId,
+                trimestre: currentTrimestre,
+                activo: nuevoEstado
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            showNotification(data.error || 'No se pudo guardar el estado', 'danger');
+            return;
+        }
+        showNotification(data.message, nuevoEstado === 0 ? 'info' : 'success');
+        await cargarEstudiantesNotas();
+    } catch (err) {
+        showNotification('Error de conexión al guardar el estado', 'danger');
+    }
 }
 
 function abrirComentario(el) {

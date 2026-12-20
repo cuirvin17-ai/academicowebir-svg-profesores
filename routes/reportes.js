@@ -207,7 +207,8 @@ router.get('/notas/grupo/:grupo_id/trimestre/:trimestre', async (req, res) => {
     const { grupo_id, trimestre } = req.params;
     try {
         const [rows] = await db.query(`
-            SELECT e.cedula, e.nombres_apellidos, e.activo,
+            SELECT e.cedula, e.nombres_apellidos,
+                   CASE WHEN e.activo = 0 OR eme.activo = 0 THEN 0 ELSE 1 END as activo,
                    GROUP_CONCAT(CASE WHEN n.tipo = 'tarea' THEN CONCAT('T', n.indice+1, ': ', n.nota) END SEPARATOR '|') as tareas,
                    MAX(CASE WHEN n.tipo = 'proyecto' AND n.indice = 0 THEN n.nota END) as proy_nota,
                    MAX(CASE WHEN n.tipo = 'proyecto' AND n.indice = 1 THEN n.nota END) as proy_dr,
@@ -217,11 +218,14 @@ router.get('/notas/grupo/:grupo_id/trimestre/:trimestre', async (req, res) => {
                    MAX(CASE WHEN n.tipo = 'examen' AND n.indice = 2 THEN n.nota END) as exa_er
             FROM grupos g
             INNER JOIN estudiantes e ON g.estudiante_id = e.id
+            LEFT JOIN estudiante_materia_estado eme
+                   ON eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                  AND eme.trimestre = ? AND eme.activo = 0
             LEFT JOIN notas n ON n.grupo_id = g.id AND n.trimestre = ?
             WHERE g.id = ?
-            GROUP BY e.id, e.cedula, e.nombres_apellidos
+            GROUP BY e.id, e.cedula, e.nombres_apellidos, activo
             ORDER BY e.nombres_apellidos
-        `, [trimestre, grupo_id]);
+        `, [trimestre, trimestre, grupo_id]);
         res.json(rows);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -269,6 +273,21 @@ router.get('/notas/materia/:materia_id/trimestre/:trimestre', async (req, res) =
 
         const trimestresAConsultar = esFinal ? [1, 2, 3] : [parseInt(trimestre)];
 
+        // Estados inactivos por trimestre que el docente haya marcado en esta materia
+        const [estadosRows] = await db.query(
+            'SELECT estudiante_id, trimestre FROM estudiante_materia_estado WHERE materia_id = ? AND activo = 0',
+            [materia_id]
+        );
+        const inactivosPorEst = new Map(); // estudiante_id -> Set(trimestres)
+        estadosRows.forEach(r => {
+            if (!inactivosPorEst.has(r.estudiante_id)) inactivosPorEst.set(r.estudiante_id, new Set());
+            inactivosPorEst.get(r.estudiante_id).add(parseInt(r.trimestre));
+        });
+        const inactivoEn = (estId, trim) => {
+            const s = inactivosPorEst.get(parseInt(estId));
+            return s ? s.has(parseInt(trim)) : false;
+        };
+
         // Obtener todos los estudiantes de la materia
         const [estudiantesRows] = await db.query(`
             SELECT g.id as grupo_id, g.nombre_grupo,
@@ -281,12 +300,21 @@ router.get('/notas/materia/:materia_id/trimestre/:trimestre', async (req, res) =
 
         const estudiantesMap = {};
         estudiantesRows.forEach(r => {
+            // Activo efectivo: en trimestre puntual, ese trimestre; en final,
+            // al menos un trimestre activo
+            let activo = r.activo === 1;
+            if (activo) {
+                activo = esFinal
+                    ? trimestresAConsultar.some(t => !inactivoEn(r.estudiante_id, t))
+                    : !inactivoEn(r.estudiante_id, trimestresAConsultar[0]);
+            }
             estudiantesMap[r.estudiante_id] = {
                 cedula: r.cedula,
                 nombres_apellidos: r.nombres_apellidos,
                 discapacidad: r.discapacidad,
                 grupo: r.nombre_grupo,
-                grupo_id: r.grupo_id
+                grupo_id: r.grupo_id,
+                activo
             };
         });
 
@@ -326,6 +354,9 @@ router.get('/notas/materia/:materia_id/trimestre/:trimestre', async (req, res) =
             });
 
             for (const [estId, est] of Object.entries(tempMap)) {
+                // No tomar en cuenta al estudiante inactivado en este trimestre
+                if (estudiantesMap[estId] && !estudiantesMap[estId].activo) continue;
+                if (inactivoEn(estId, trim)) continue;
                 if (!notasFinalesPorTrimestre[estId]) notasFinalesPorTrimestre[estId] = [];
                 const promTareas = est.tareas.length > 0 ? est.tareas.reduce((s, v) => s + v, 0) / est.tareas.length : 0;
                 let proyFinal = 0;
@@ -397,17 +428,19 @@ router.get('/notas/materia/:materia_id/trimestre/:trimestre', async (req, res) =
                 nombres_apellidos: est.nombres_apellidos,
                 discapacidad: est.discapacidad,
                 grupo: est.grupo,
+                activo: est.activo !== false,
                 prom_tareas: promTareas, pct_tareas: pctTareas, proy_final: proyFinal, pct_proyecto: pctProyecto,
                 exa_final: exaFinal, pct_examen: pctExamen, nota_final: notaFinal,
                 notas_trimestrales: esFinal ? [notasTrimestres[0]?.nota_final || null, notasTrimestres[1]?.nota_final || null, notasTrimestres[2]?.nota_final || null] : null
             };
         });
 
-        // Calcular promedios generales
-        const withTareas = resultado.filter(r => r.prom_tareas !== null);
-        const withProy = resultado.filter(r => r.proy_final !== null);
-        const withExa = resultado.filter(r => r.exa_final !== null);
-        const withFinal = resultado.filter(r => r.nota_final !== null);
+        // Calcular promedios generales (sin estudiantes inactivos en la materia)
+        const activos = resultado.filter(r => r.activo);
+        const withTareas = activos.filter(r => r.prom_tareas !== null);
+        const withProy = activos.filter(r => r.proy_final !== null);
+        const withExa = activos.filter(r => r.exa_final !== null);
+        const withFinal = activos.filter(r => r.nota_final !== null);
 
         const promedios = {
             prom_tareas: withTareas.length > 0 ? parseFloat((withTareas.reduce((s, r) => s + r.prom_tareas, 0) / withTareas.length).toFixed(2)) : null,
@@ -440,8 +473,15 @@ router.get('/notas/estudiante/:estudiante_id/trimestre/:trimestre', async (req, 
         const esFinal = trimestre === 'final';
         const trimestresAConsultar = esFinal ? [1, 2, 3] : [parseInt(trimestre)];
 
+        // Materias/trimestres donde el docente inactivo al estudiante
+        const [estadosRows] = await db.query(
+            'SELECT materia_id, trimestre FROM estudiante_materia_estado WHERE estudiante_id = ? AND activo = 0',
+            [estudiante_id]
+        );
+        const clavesInactivas = new Set(estadosRows.map(r => `${r.materia_id}|${r.trimestre}`));
+
         const [rows] = await db.query(`
-            SELECT g.id as grupo_id, g.nombre_grupo, m.nombre_materia,
+            SELECT g.id as grupo_id, g.nombre_grupo, g.materia_id, m.nombre_materia,
                    n.tipo, n.nota, n.indice, n.trimestre
             FROM notas n
             INNER JOIN grupos g ON n.grupo_id = g.id
@@ -452,6 +492,8 @@ router.get('/notas/estudiante/:estudiante_id/trimestre/:trimestre', async (req, 
 
         const materiasMap = {};
         rows.forEach(r => {
+            // No incluir la materia si está inactiva en ese trimestre
+            if (clavesInactivas.has(`${r.materia_id}|${r.trimestre}`)) return;
             const key = r.nombre_materia;
             if (!materiasMap[key]) {
                 materiasMap[key] = { nombre_grupo: r.nombre_grupo, nombre_materia: r.nombre_materia, notasPorTrimestre: {} };
