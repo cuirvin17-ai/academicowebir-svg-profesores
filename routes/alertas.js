@@ -76,12 +76,34 @@ router.get('/inasistencia/:grupo_id', async (req, res) => {
 });
 
 async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
-    const [pcts] = await db.query('SELECT concepto, porcentaje FROM configuracion_porcentajes');
-    const pctMap = {};
-    pcts.forEach(p => { pctMap[p.concepto] = parseFloat(p.porcentaje); });
-    const pctTareas = pctMap['promedio_tareas'] || 70;
-    const pctProyecto = pctMap['proyecto'] || 15;
-    const pctExamen = pctMap['examen'] || 15;
+    // Porcentajes: primero los específicos de esta materia+curso+paralelo+especialidad
+    // (los mismos que usa la página de Notas); si no existen, los globales.
+    let pctTareas = 70, pctProyecto = 15, pctExamen = 15;
+    const [matInfo] = await db.query(
+        'SELECT curso, paralelo, especialidad FROM materias WHERE id = ?', [materia_id]
+    );
+    if (matInfo.length > 0) {
+        const m = matInfo[0];
+        const [cfg] = await db.query(
+            `SELECT promedio_tareas, proyecto, examen FROM configuracion_porcentajes_materia_curso
+             WHERE materia_id = ? AND curso = ? AND paralelo = ?
+               AND (especialidad = ? OR (especialidad IS NULL AND ? IS NULL))`,
+            [materia_id, m.curso, m.paralelo, m.especialidad, m.especialidad]
+        );
+        if (cfg.length > 0) {
+            const a = parseFloat(cfg[0].promedio_tareas), b = parseFloat(cfg[0].proyecto), c = parseFloat(cfg[0].examen);
+            if (!isNaN(a)) pctTareas = a;
+            if (!isNaN(b)) pctProyecto = b;
+            if (!isNaN(c)) pctExamen = c;
+        } else {
+            const [pcts] = await db.query('SELECT concepto, porcentaje FROM configuracion_porcentajes');
+            const pctMap = {};
+            pcts.forEach(p => { pctMap[p.concepto] = parseFloat(p.porcentaje); });
+            if (!isNaN(pctMap['promedio_tareas'])) pctTareas = pctMap['promedio_tareas'];
+            if (!isNaN(pctMap['proyecto'])) pctProyecto = pctMap['proyecto'];
+            if (!isNaN(pctMap['examen'])) pctExamen = pctMap['examen'];
+        }
+    }
 
     let trimestreVal = parseInt(trimestre) || 0;
     if (!trimestreVal) {
@@ -102,8 +124,13 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
         LEFT JOIN usuarios u ON m.docente_id = u.id
         LEFT JOIN tutores t ON m.tutor_id = t.id
         WHERE g.nombre_grupo = ? AND g.materia_id = ?
+          AND NOT EXISTS (
+              SELECT 1 FROM estudiante_materia_estado eme
+              WHERE eme.estudiante_id = e.id AND eme.materia_id = g.materia_id
+                AND eme.trimestre = ? AND eme.activo = 0
+          )
         ORDER BY e.nombres_apellidos
-    `, [nombre_grupo, materia_id]);
+    `, [nombre_grupo, materia_id, trimestreVal]);
 
     const grupoIds = estudiantes.map(e => e.grupo_id);
     let todasLasNotas = [];
@@ -125,38 +152,56 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
     const promediosTareas = [];
     const detalleEstudiantes = [];
 
+    // Nota real: ignora celdas vacías o que solo tengan comentario
+    const conNota = n => n.nota !== null && n.nota !== undefined && !isNaN(parseFloat(n.nota));
+
     for (const est of estudiantes) {
         const notas = notasPorGrupo[est.grupo_id] || [];
-        // Solo las tareas con nota registrada (ignorar celdas vacias o solo con comentario)
-        const tareas = notas.filter(n => n.tipo === 'tarea' && n.nota !== null && n.nota !== undefined && !isNaN(parseFloat(n.nota)));
-        const proyectos = notas.filter(n => n.tipo === 'proyecto');
-        const examenes = notas.filter(n => n.tipo === 'examen');
 
-        let promTareas = 0;
-        if (tareas.length > 0) promTareas = tareas.reduce((a, n) => a + parseFloat(n.nota), 0) / tareas.length;
-        const tieneTareas = tareas.length > 0;
+        // Promedio de tareas: solo tareas con nota registrada
+        const tareas = notas.filter(n => n.tipo === 'tarea' && conNota(n));
+        const promTareas = tareas.length > 0
+            ? tareas.reduce((a, n) => a + parseFloat(n.nota), 0) / tareas.length
+            : null;
 
-        let proyFinal = 0;
-        if (proyectos.length > 0) {
-            const notaP = parseFloat(proyectos.find(p => p.indice === 0)?.nota) || 0;
-            const dr = parseFloat(proyectos.find(p => p.indice === 1)?.nota) || 0;
-            const pr = parseFloat(proyectos.find(p => p.indice === 2)?.nota) || 0;
-            proyFinal = Math.max(notaP, (notaP + dr + pr) / 3);
+        // Proyecto/Examen: promedio de las sub-notas EXISTENTES (las vacías NO
+        // cuentan como 0); si la nota principal (indice 0) es mayor que el
+        // promedio, manda la principal. Misma regla que la página de Notas.
+        const notaFinalDe = (tipo) => {
+            const mapa = {};
+            notas.filter(n => n.tipo === tipo && conNota(n))
+                 .forEach(n => { mapa[n.indice || 0] = parseFloat(n.nota); });
+            const vals = [0, 1, 2].filter(i => mapa[i] !== undefined).map(i => mapa[i]);
+            if (vals.length === 0) return null;
+            const prom = vals.reduce((a, b) => a + b, 0) / vals.length;
+            const principal = mapa[0];
+            return (principal !== undefined && prom < principal) ? principal : prom;
+        };
+        const proyFinal = notaFinalDe('proyecto');
+        const exaFinal = notaFinalDe('examen');
+
+        // Nota final: solo se calcula si TODOS los componentes con porcentaje > 0
+        // tienen nota (igual que Notas: si falta algo, muestra '-'), y se
+        // renormaliza si algún porcentaje está en 0.
+        const componentes = [];
+        if (pctTareas > 0) componentes.push({ pct: pctTareas, val: promTareas });
+        if (pctProyecto > 0) componentes.push({ pct: pctProyecto, val: proyFinal });
+        if (pctExamen > 0) componentes.push({ pct: pctExamen, val: exaFinal });
+        let notaFinal = null;
+        if (componentes.length > 0 && componentes.every(c => c.val !== null)) {
+            const suma = componentes.reduce((s, c) => s + c.val * c.pct / 100, 0);
+            const divisor = componentes.reduce((s, c) => s + c.pct, 0);
+            if (divisor > 0) notaFinal = (suma * 100) / divisor;
         }
 
-        let exaFinal = 0;
-        if (examenes.length > 0) {
-            const notaE = parseFloat(examenes.find(e => e.indice === 0)?.nota) || 0;
-            const dre = parseFloat(examenes.find(e => e.indice === 1)?.nota) || 0;
-            const er = parseFloat(examenes.find(e => e.indice === 2)?.nota) || 0;
-            exaFinal = Math.max(notaE, (notaE + dre + er) / 3);
-        }
+        const tieneNotas = promTareas !== null || proyFinal !== null || exaFinal !== null;
 
-        const notaFinal = (promTareas * pctTareas + proyFinal * pctProyecto + exaFinal * pctExamen) / 100;
-        const tieneNotas = tareas.length > 0 || proyectos.length > 0 || examenes.length > 0;
+        // A los promedios de clase solo entra quien tiene la nota calculada
+        // (los incompletos NO arrastran el promedio hacia abajo)
+        if (promTareas !== null) promediosTareas.push(promTareas);
+        if (notaFinal !== null) notasFinales.push(notaFinal);
 
-        if (tieneNotas) notasFinales.push(notaFinal);
-        if (tieneTareas) promediosTareas.push(promTareas);
+        if (!tieneNotas) continue;
 
         detalleEstudiantes.push({
             cedula: est.cedula,
@@ -169,19 +214,20 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
             profesor: est.profesor || '',
             tutor_nombre: est.tutor_nombre || '',
             tutor_telefono: est.tutor_telefono || '',
-            prom_tareas: promTareas.toFixed(2),
-            tiene_tareas: tieneTareas,
-            proyecto_final: proyFinal.toFixed(2),
-            examen_final: exaFinal.toFixed(2),
-            nota_final: notaFinal.toFixed(2),
-            tiene_notas: tieneNotas
+            prom_tareas: promTareas !== null ? promTareas.toFixed(2) : '-',
+            tiene_tareas: promTareas !== null,
+            proyecto_final: proyFinal !== null ? proyFinal.toFixed(2) : '-',
+            examen_final: exaFinal !== null ? exaFinal.toFixed(2) : '-',
+            nota_final: notaFinal !== null ? notaFinal.toFixed(2) : '-',
+            tiene_notas: true
         });
     }
 
-    // Referencia de la clase: PROMEDIO DE TAREAS (no el promedio final)
+    // Referencia de la clase: PROMEDIO DE TAREAS (solo quien tiene tareas con nota)
     const promedioClase = promediosTareas.length > 0
         ? promediosTareas.reduce((a, b) => a + b, 0) / promediosTareas.length
         : 0;
+    // Promedio final de la clase: solo estudiantes con nota final completa
     const promedioFinalClase = notasFinales.length > 0
         ? notasFinales.reduce((a, b) => a + b, 0) / notasFinales.length
         : 0;
@@ -189,7 +235,7 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
     return {
         promedioClase,
         promedioFinalClase,
-        estudiantes: detalleEstudiantes.filter(e => e.tiene_notas)
+        estudiantes: detalleEstudiantes
     };
 }
 

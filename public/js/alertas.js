@@ -218,7 +218,9 @@ async function cargarRendimiento(grupoId) {
             if (btnTutor) btnTutor.style.display = 'none';
             return;
         }
-        const filtrados = data.estudiantes.filter(e => parseFloat(e.prom_tareas) < umbral);
+        // Solo se evalúa a quien tiene promedio de tareas con nota
+        // (sin datos no hay alerta, y '-/' no debe tratarse como 0)
+        const filtrados = data.estudiantes.filter(e => e.tiene_tareas && parseFloat(e.prom_tareas) < umbral);
         datosRendimientoActual = filtrados;
         if (btnTutor) btnTutor.style.display = (filtrados.length > 0 && filtrados[0].tutor_telefono) ? '' : 'none';
         if (filtrados.length === 0) {
