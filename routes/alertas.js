@@ -107,12 +107,42 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
 
     let trimestreVal = parseInt(trimestre) || 0;
     if (!trimestreVal) {
+        // Último trimestre con NOTAS REALES (una fila con nota vacía o solo
+        // comentario no debe cambiar el trimestre por defecto)
         const [maxT] = await db.query(
-            'SELECT MAX(n.trimestre) as max_t FROM notas n INNER JOIN grupos g ON n.grupo_id = g.id WHERE g.nombre_grupo = ? AND g.materia_id = ?',
+            `SELECT MAX(n.trimestre) as max_t FROM notas n
+             INNER JOIN grupos g ON n.grupo_id = g.id
+             WHERE g.nombre_grupo = ? AND g.materia_id = ? AND n.nota IS NOT NULL`,
             [nombre_grupo, materia_id]
         );
         trimestreVal = maxT.length > 0 && maxT[0].max_t ? maxT[0].max_t : 1;
     }
+
+    // Número de columnas de tareas = MISMO criterio que la página de Notas:
+    // max(índice de tarea más alto en la materia + 1, última clave de
+    // tareas_nombres de esta materia+curso+paralelo+trimestre). Sin esto el
+    // promedio no calzaría con lo que el docente ve en Notas.
+    const [maxIdxRow] = await db.query(
+        `SELECT MAX(n.indice) AS max_idx FROM notas n
+         INNER JOIN grupos g2 ON n.grupo_id = g2.id
+         WHERE g2.materia_id = ? AND n.trimestre = ? AND n.tipo = 'tarea'`,
+        [materia_id, trimestreVal]
+    );
+    const totalPorNotas = maxIdxRow.length > 0 && maxIdxRow[0].max_idx !== null
+        ? maxIdxRow[0].max_idx + 1 : 0;
+    let maxNombreKey = 0;
+    if (matInfo.length > 0) {
+        const [nomRow] = await db.query(
+            `SELECT MAX(indice) AS max_nom FROM tareas_nombres
+             WHERE materia_id = ? AND curso = ? AND paralelo = ? AND trimestre = ?`,
+            [materia_id, matInfo[0].curso, matInfo[0].paralelo, String(trimestreVal)]
+        );
+        if (nomRow.length > 0 && nomRow[0].max_nom !== null &&
+            nomRow[0].max_nom >= 1 && nomRow[0].max_nom < 50) {
+            maxNombreKey = nomRow[0].max_nom;
+        }
+    }
+    const tareasCount = Math.max(totalPorNotas, maxNombreKey);
 
     const [estudiantes] = await db.query(`
         SELECT g.id as grupo_id, g.nombre_grupo, e.cedula, e.nombres_apellidos, e.discapacidad,
@@ -158,10 +188,12 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
     for (const est of estudiantes) {
         const notas = notasPorGrupo[est.grupo_id] || [];
 
-        // Promedio de tareas: solo tareas con nota registrada
+        // Promedio de tareas: suma de las notas reales ÷ TOTAL de columnas
+        // de tareas (igual que la página de Notas; una columna vacía cuenta
+        // como no calificada en el denominador, como allí)
         const tareas = notas.filter(n => n.tipo === 'tarea' && conNota(n));
-        const promTareas = tareas.length > 0
-            ? tareas.reduce((a, n) => a + parseFloat(n.nota), 0) / tareas.length
+        const promTareas = tareas.length > 0 && tareasCount > 0
+            ? tareas.reduce((a, n) => a + parseFloat(n.nota), 0) / tareasCount
             : null;
 
         // Proyecto/Examen: promedio de las sub-notas EXISTENTES (las vacías NO
@@ -223,14 +255,15 @@ async function calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre) {
         });
     }
 
-    // Referencia de la clase: PROMEDIO DE TAREAS (solo quien tiene tareas con nota)
+    // Referencia de la clase: PROMEDIO DE TAREAS (solo quien tiene tareas con
+    // nota). null = sin datos (se muestra '-', nunca un 0.00 engañoso)
     const promedioClase = promediosTareas.length > 0
         ? promediosTareas.reduce((a, b) => a + b, 0) / promediosTareas.length
-        : 0;
+        : null;
     // Promedio final de la clase: solo estudiantes con nota final completa
     const promedioFinalClase = notasFinales.length > 0
         ? notasFinales.reduce((a, b) => a + b, 0) / notasFinales.length
-        : 0;
+        : null;
 
     return {
         promedioClase,
@@ -252,8 +285,8 @@ router.get('/rendimiento/:grupo_id', async (req, res) => {
         const { nombre_grupo, materia_id } = grupoInfo[0];
         const result = await calcularNotasGrupo(db, nombre_grupo, materia_id, trimestre);
         res.json({
-            promedio_clase: result.promedioClase.toFixed(2),
-            promedio_clase_final: result.promedioFinalClase.toFixed(2),
+            promedio_clase: result.promedioClase != null ? result.promedioClase.toFixed(2) : null,
+            promedio_clase_final: result.promedioFinalClase != null ? result.promedioFinalClase.toFixed(2) : null,
             referencia: 'promedio_tareas',
             estudiantes: result.estudiantes
         });
@@ -273,7 +306,7 @@ router.get('/promedio/:grupo_id', async (req, res) => {
         if (grupoInfo.length === 0) return res.json({ promedio_clase: '0.00' });
         const { nombre_grupo, materia_id } = grupoInfo[0];
         const result = await calcularNotasGrupo(db, nombre_grupo, materia_id);
-        res.json({ promedio_clase: result.promedioClase.toFixed(2) });
+        res.json({ promedio_clase: result.promedioClase != null ? result.promedioClase.toFixed(2) : null });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

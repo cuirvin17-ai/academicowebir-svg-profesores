@@ -202,15 +202,23 @@ async function cargarInasistencia(grupoId) {
 async function cargarRendimiento(grupoId) {
     const umbral = parseFloat(document.getElementById('umbralRendimiento').value) || 0;
     try {
-        const response = await fetch(`/api/alertas/rendimiento/${grupoId}`);
+        // Trimestre elegido por el docente (vacío = último con notas reales)
+        const trimSel = document.getElementById('trimestreRendimiento');
+        const trimParam = trimSel && trimSel.value ? `?trimestre=${encodeURIComponent(trimSel.value)}` : '';
+        const response = await fetch(`/api/alertas/rendimiento/${grupoId}${trimParam}`);
         const data = await response.json();
         const tbody = document.getElementById('tbodyRendimiento');
         tbody.innerHTML = '';
         const btnTutor = document.getElementById('btnTutorRendimiento');
         const ref = document.getElementById('referenciaRendimiento');
         if (ref) {
-            ref.innerHTML = `Referencia: <strong>Promedio de Tareas</strong> de la clase = <strong>${data.promedio_clase || '0.00'}</strong>` +
-                (data.promedio_clase_final !== undefined ? ` &nbsp;|&nbsp; Promedio Final de la clase = ${data.promedio_clase_final}` : '');
+            const pTareas = data.promedio_clase != null ? data.promedio_clase : '-';
+            let txt = `Referencia: <strong>Promedio de Tareas</strong> de la clase = <strong>${pTareas}</strong>`;
+            if (data.promedio_clase_final !== undefined) {
+                const pFinal = data.promedio_clase_final != null ? data.promedio_clase_final : '-';
+                txt += ` &nbsp;|&nbsp; Promedio Final de la clase = ${pFinal}`;
+            }
+            ref.innerHTML = txt;
         }
         if (!data.estudiantes || data.estudiantes.length === 0) {
             datosRendimientoActual = [];
