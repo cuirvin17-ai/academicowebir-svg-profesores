@@ -140,7 +140,11 @@ function seleccionarGrupoAlerta(id) {
     if (select) select.value = String(id);
     const g = gruposAlertas.find(x => String(x.id) === String(id));
     const span = document.getElementById('textoGrupoSeleccionado');
-    if (span) span.textContent = g ? textoGrupoAlerta(g) : 'Seleccionar curso...';
+    const texto = g ? textoGrupoAlerta(g) : 'Seleccionar curso...';
+    if (span) span.textContent = texto;
+    // El texto completo se ve al pasar el mouse (el botón trunca con "...")
+    const btn = document.getElementById('btnBuscarGrupo');
+    if (btn) btn.title = texto;
     const buscar = document.getElementById('buscarGrupo');
     if (buscar) buscar.value = '';
     // Cerrar el desplegable (data-bs-auto-close="outside" no cierra al hacer clic dentro)
