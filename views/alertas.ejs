@@ -111,6 +111,21 @@
 
                 <div class="tab-content mt-3">
                     <div class="tab-pane fade show active" id="tabInasistencia">
+                        <div class="row mb-2 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">Desde (fecha)</label>
+                                <input type="date" id="fechaInicioInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
+                                    title="Fecha inicial del periodo a evaluar. Vacío = desde el primer registro">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">Hasta (fecha)</label>
+                                <input type="date" id="fechaFinInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
+                                    title="Fecha final del periodo a evaluar. Vacío = hasta el último registro">
+                            </div>
+                            <div class="col-md-6">
+                                <div id="referenciaInasistencia" class="form-text fw-bold"></div>
+                            </div>
+                        </div>
                         <div class="d-flex justify-content-end mb-2 gap-1">
                             <button id="btnTutorInasistencia" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('inasistencia')">
                                 <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor

@@ -38,7 +38,7 @@ router.get('/list', async (req, res) => {
 router.get('/inasistencia/:grupo_id', async (req, res) => {
     const db = req.db;
     const { grupo_id } = req.params;
-    const { porcentaje_min } = req.query;
+    const { porcentaje_min, fecha_inicio, fecha_fin } = req.query;
     const umbral = parseFloat(porcentaje_min) || 20;
     try {
         const [grupoInfo] = await db.query(
@@ -47,6 +47,16 @@ router.get('/inasistencia/:grupo_id', async (req, res) => {
         );
         if (grupoInfo.length === 0) return res.json([]);
         const { nombre_grupo, materia_id } = grupoInfo[0];
+
+        // Filtro opcional por periodo (fechas reales de cada asistencia registrada).
+        // Sin fechas = histórico completo (como siempre).
+        const fechaRegex = /^\d{4}-\d{2}-\d{2}$/;
+        const desde = fechaRegex.test(fecha_inicio || '') ? fecha_inicio : null;
+        const hasta = fechaRegex.test(fecha_fin || '') ? fecha_fin : null;
+        let filtroFecha = '';
+        const paramsFecha = [];
+        if (desde) { filtroFecha += ' AND a.fecha >= ?'; paramsFecha.push(desde); }
+        if (hasta) { filtroFecha += ' AND a.fecha <= ?'; paramsFecha.push(hasta); }
 
         const [rows] = await db.query(`
             SELECT g.id as grupo_id, g.nombre_grupo, e.cedula, e.nombres_apellidos, e.discapacidad,
@@ -63,12 +73,12 @@ router.get('/inasistencia/:grupo_id', async (req, res) => {
             LEFT JOIN usuarios u ON m.docente_id = u.id
             LEFT JOIN tutores t ON m.tutor_id = t.id
             LEFT JOIN justificaciones j ON j.asistencia_id = a.id
-            WHERE g.nombre_grupo = ? AND g.materia_id = ?
+            WHERE g.nombre_grupo = ? AND g.materia_id = ?${filtroFecha}
             GROUP BY g.id, g.nombre_grupo, e.id, e.cedula, e.nombres_apellidos, e.discapacidad,
                      u.nombre, m.nombre_materia, t.nombre, t.telefono
             HAVING pct_ausencia >= ?
             ORDER BY pct_ausencia DESC
-        `, [nombre_grupo, materia_id, umbral]);
+        `, [nombre_grupo, materia_id, ...paramsFecha, umbral]);
         res.json(rows);
     } catch (err) {
         res.status(500).json({ error: err.message });

@@ -53,11 +53,17 @@ function enviarWhatsAppTutor(tipo) {
     const profesor = datos[0].profesor || 'Sistema Academico';
     let detalle;
     if (tipo === 'inasistencia') {
+        const fi = document.getElementById('fechaInicioInasistencia')?.value || '';
+        const ff = document.getElementById('fechaFinInasistencia')?.value || '';
+        const fmt = f => f ? f.split('-').reverse().join('/') : '';
+        const periodoTxt = (fi || ff)
+            ? ` en el periodo ${fi ? fmt(fi) : 'inicio'} al ${ff ? fmt(ff) : 'hoy'}`
+            : ' (histórico completo)';
         detalle = datos.map(d => {
             const pct = parseFloat(d.pct_ausencia) || 0;
             return `- ${d.nombres_apellidos}: ${d.ausencias} ausencias de ${d.total_clases} clases (${pct}%)`;
         }).join('%0A');
-        const msg = encodeURIComponent(`Estimado/a Tutor ${tutorNom}, le informamos que en la materia ${materia} del curso ${curso} se han detectado ${datos.length} caso(s) de inasistencia:%0A${detalle}%0AAtentamente, ${profesor}.`);
+        const msg = encodeURIComponent(`Estimado/a Tutor ${tutorNom}, le informamos que en la materia ${materia} del curso ${curso} se han detectado ${datos.length} caso(s) de inasistencia${periodoTxt}:%0A${detalle}%0AAtentamente, ${profesor}.`);
         window.open(`https://wa.me/593${tutorTel.replace(/[^0-9]/g, '')}?text=${msg}`, '_blank');
     } else {
         // Detalle según el criterio elegido al generar las alertas
@@ -166,12 +172,26 @@ async function cargarAlertas() {
 
 async function cargarInasistencia(grupoId) {
     const umbral = document.getElementById('umbralAusencia').value || 20;
+    // Periodo opcional para el % de faltas (vacío = histórico completo)
+    const fechaInicio = document.getElementById('fechaInicioInasistencia')?.value || '';
+    const fechaFin = document.getElementById('fechaFinInasistencia')?.value || '';
     try {
-        const response = await fetch(`/api/alertas/inasistencia/${grupoId}?porcentaje_min=${umbral}`);
+        const params = new URLSearchParams({ porcentaje_min: umbral });
+        if (fechaInicio) params.set('fecha_inicio', fechaInicio);
+        if (fechaFin) params.set('fecha_fin', fechaFin);
+        const response = await fetch(`/api/alertas/inasistencia/${grupoId}?${params.toString()}`);
         const data = await response.json();
         datosInasistenciaActual = data;
         const tbody = document.getElementById('tbodyInasistencia');
         tbody.innerHTML = '';
+        const ref = document.getElementById('referenciaInasistencia');
+        if (ref) {
+            const fmt = f => f ? f.split('-').reverse().join('/') : '';
+            const periodo = (fechaInicio || fechaFin)
+                ? `Periodo: <strong>${fechaInicio ? fmt(fechaInicio) : 'inicio'} al ${fechaFin ? fmt(fechaFin) : 'hoy'}</strong>`
+                : 'Periodo: <strong>Histórico completo</strong> (sin filtro de fechas)';
+            ref.innerHTML = `${periodo} &nbsp;|&nbsp; Evaluados: <strong>${data.length}</strong>`;
+        }
         const btnTutor = document.getElementById('btnTutorInasistencia');
         if (btnTutor) btnTutor.style.display = (data.length > 0 && data[0].tutor_telefono) ? '' : 'none';
         if (data.length === 0) {
