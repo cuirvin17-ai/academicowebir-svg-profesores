@@ -157,14 +157,18 @@ function seleccionarGrupoAlerta(id) {
 async function cargarAlertas() {
     const grupoId = document.getElementById('alertaGrupoSelect').value;
     if (!grupoId) {
-        document.getElementById('tbodyInasistencia').innerHTML = '<tr><td colspan="9" class="text-center text-muted">Seleccione un curso</td></tr>';
-        document.getElementById('tbodyRendimiento').innerHTML = '<tr><td colspan="10" class="text-center text-muted">Seleccione un curso</td></tr>';
+        const tInas = document.getElementById('tbodyInasistencia');
+        if (tInas) tInas.innerHTML = '<tr><td colspan="9" class="text-center text-muted">Seleccione un curso</td></tr>';
+        const tRend = document.getElementById('tbodyRendimiento');
+        if (tRend) tRend.innerHTML = '<tr><td colspan="10" class="text-center text-muted">Seleccione un curso</td></tr>';
         return;
     }
-    await Promise.all([
-        cargarInasistencia(grupoId),
-        cargarRendimiento(grupoId)
-    ]);
+    const tareas = [cargarInasistencia(grupoId)];
+    // El inspector no ve la pestaña de Bajo Rendimiento (no existen sus elementos)
+    if (document.getElementById('tbodyRendimiento')) {
+        tareas.push(cargarRendimiento(grupoId));
+    }
+    await Promise.all(tareas);
 }
 
 async function cargarInasistencia(grupoId) {

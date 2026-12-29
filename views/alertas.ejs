@@ -11,6 +11,50 @@
     <script src="/js/main.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="/js/alertas.js" defer></script>
+    <style>
+        /* ===== Alertas: controles y pestañas más claros ===== */
+        .controles-panel {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: .5rem;
+            padding: 1rem;
+        }
+        .nav-tabs .nav-link {
+            font-weight: 600;
+            color: #495057;
+            padding: .55rem 1.1rem;
+        }
+        .nav-tabs .nav-link.active {
+            color: #0d6efd;
+            background: #fff;
+        }
+        /* Botón del buscador de grupo: caret fijo a la derecha, una sola línea */
+        #btnBuscarGrupo {
+            position: relative;
+            padding-right: 1.75rem;
+            overflow: hidden;
+        }
+        #btnBuscarGrupo::after {
+            position: absolute;
+            right: .65rem;
+            top: 50%;
+            margin-left: 0;
+            transform: translateY(-50%);
+        }
+        /* Líneas de referencia (periodo / promedios) como aviso destacado */
+        .ref-linea {
+            display: block;
+            background: #eef6ff;
+            border: 1px solid #cfe4ff;
+            color: #0b4f8a;
+            border-radius: .5rem;
+            padding: .45rem .8rem;
+            font-weight: 600;
+            font-size: .9rem;
+        }
+        .ref-linea:empty { display: none; }
+        .tab-content { min-height: 280px; padding-top: .75rem; }
+    </style>
 </head>
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
@@ -26,7 +70,8 @@
                 <h4 class="mb-0"><i class="fas fa-exclamation-triangle me-2"></i>Alertas Estudiantiles</h4>
             </div>
             <div class="card-body">
-                <div class="row mb-3">
+                <div class="controles-panel mb-3">
+                <div class="row">
                     <div class="col-md-3">
                         <label class="form-label fw-bold">Curso / Grupo</label>
                         <select id="alertaGrupoSelect" class="d-none" onchange="cargarAlertas()">
@@ -77,69 +122,27 @@
                         <button class="btn btn-warning w-100" onclick="cargarAlertas()"><i class="fas fa-search me-1"></i>Generar</button>
                     </div>
                 </div>
+                </div>
 
                 <ul class="nav nav-tabs" role="tablist">
-                    <li class="nav-item">
-                        <a class="nav-link active" data-bs-toggle="tab" href="#tabInasistencia">
-                            <i class="fas fa-user-times me-1"></i>Inasistencia
-                        </a>
-                    </li>
                     <% if (user.rol !== 'inspector') { %>
                     <li class="nav-item">
-                        <a class="nav-link" data-bs-toggle="tab" href="#tabRendimiento">
+                        <a class="nav-link active" data-bs-toggle="tab" href="#tabRendimiento">
                             <i class="fas fa-chart-line me-1"></i>Bajo Rendimiento
                         </a>
                     </li>
                     <% } %>
+                    <li class="nav-item">
+                        <a class="nav-link<%= user.rol === 'inspector' ? ' active' : '' %>" data-bs-toggle="tab" href="#tabInasistencia">
+                            <i class="fas fa-user-times me-1"></i>Inasistencia
+                        </a>
+                    </li>
                 </ul>
 
                 <div class="tab-content mt-3">
-                    <div class="tab-pane fade show active" id="tabInasistencia">
-                        <div class="row mb-2 align-items-end">
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold mb-1">Desde (fecha)</label>
-                                <input type="date" id="fechaInicioInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
-                                    title="Fecha inicial del periodo a evaluar. Vacío = desde el primer registro">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label fw-bold mb-1">Hasta (fecha)</label>
-                                <input type="date" id="fechaFinInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
-                                    title="Fecha final del periodo a evaluar. Vacío = hasta el último registro">
-                            </div>
-                            <div class="col-md-6">
-                                <div id="referenciaInasistencia" class="form-text fw-bold"></div>
-                            </div>
-                        </div>
-                        <div class="d-flex justify-content-end mb-2 gap-1">
-                            <button id="btnTutorInasistencia" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('inasistencia')">
-                                <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor
-                            </button>
-                            <button class="btn btn-danger btn-sm" onclick="exportarPDFAlertas('tablaInasistencia', 'Alertas de Inasistencia')">
-                                <i class="fas fa-file-pdf me-1"></i> PDF
-                            </button>
-                        </div>
-                        <div class="table-responsive">
-                            <table class="table table-striped table-hover" id="tablaInasistencia">
-                                <thead class="table-dark">
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Cedula</th>
-                                        <th>Estudiante</th>
-                                        <th>Materia</th>
-                                        <th>Clases</th>
-                                        <th>Ausencias</th>
-                                        <th>% Ausencia</th>
-                                        <th>Severidad</th>
-                                        <th>WhatsApp</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="tbodyInasistencia"></tbody>
-                            </table>
-                        </div>
-                    </div>
                     <% if (user.rol !== 'inspector') { %>
-                    <div class="tab-pane fade" id="tabRendimiento">
-                        <div id="referenciaRendimiento" class="form-text fw-bold mb-2"></div>
+                    <div class="tab-pane fade show active" id="tabRendimiento">
+                        <div id="referenciaRendimiento" class="ref-linea mb-2"></div>
                         <div class="d-flex justify-content-end mb-2 gap-1">
                             <button id="btnTutorRendimiento" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('rendimiento')">
                                 <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor
@@ -169,6 +172,49 @@
                         </div>
                     </div>
                     <% } %>
+                    <div class="tab-pane fade<%= user.rol === 'inspector' ? ' show active' : '' %>" id="tabInasistencia">
+                        <div class="row mb-2 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">Desde (fecha)</label>
+                                <input type="date" id="fechaInicioInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
+                                    title="Fecha inicial del periodo a evaluar. Vacío = desde el primer registro">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">Hasta (fecha)</label>
+                                <input type="date" id="fechaFinInasistencia" class="form-control form-control-sm" onchange="cargarAlertas()"
+                                    title="Fecha final del periodo a evaluar. Vacío = hasta el último registro">
+                            </div>
+                            <div class="col-md-6">
+                                <div id="referenciaInasistencia" class="ref-linea"></div>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-end mb-2 gap-1">
+                            <button id="btnTutorInasistencia" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('inasistencia')">
+                                <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor
+                            </button>
+                            <button class="btn btn-danger btn-sm" onclick="exportarPDFAlertas('tablaInasistencia', 'Alertas de Inasistencia')">
+                                <i class="fas fa-file-pdf me-1"></i> PDF
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover" id="tablaInasistencia">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Cedula</th>
+                                        <th>Estudiante</th>
+                                        <th>Materia</th>
+                                        <th>Clases</th>
+                                        <th>Ausencias</th>
+                                        <th>% Ausencia</th>
+                                        <th>Severidad</th>
+                                        <th>WhatsApp</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tbodyInasistencia"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
