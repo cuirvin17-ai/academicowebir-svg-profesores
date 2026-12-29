@@ -1,6 +1,9 @@
 let gruposAlertas = [];
 let datosInasistenciaActual = [];
 let datosRendimientoActual = [];
+// Criterio de la alerta de bajo rendimiento elegido por el usuario:
+// 'tareas' (promedio de tareas) o 'general' (promedio general / nota final)
+let criterioRendimientoActual = 'tareas';
 
 function exportarPDFAlertas(tablaId, titulo) {
     const tabla = document.getElementById(tablaId);
@@ -57,8 +60,11 @@ function enviarWhatsAppTutor(tipo) {
         const msg = encodeURIComponent(`Estimado/a Tutor ${tutorNom}, le informamos que en la materia ${materia} del curso ${curso} se han detectado ${datos.length} caso(s) de inasistencia:%0A${detalle}%0AAtentamente, ${profesor}.`);
         window.open(`https://wa.me/593${tutorTel.replace(/[^0-9]/g, '')}?text=${msg}`, '_blank');
     } else {
-        detalle = datos.map(d => `- ${d.nombres_apellidos}: Promedio de Tareas ${d.prom_tareas}`).join('%0A');
-        const msg = encodeURIComponent(`Estimado/a Tutor ${tutorNom}, le informamos que en la materia ${materia} del curso ${curso} se han detectado ${datos.length} caso(s) de bajo rendimiento:%0A${detalle}%0AAtentamente, ${profesor}.`);
+        // Detalle según el criterio elegido al generar las alertas
+        const campoCrit = criterioRendimientoActual === 'general' ? 'nota_final' : 'prom_tareas';
+        const etiquetaCrit = criterioRendimientoActual === 'general' ? 'Promedio General' : 'Promedio de Tareas';
+        detalle = datos.map(d => `- ${d.nombres_apellidos}: ${etiquetaCrit} ${d[campoCrit]}`).join('%0A');
+        const msg = encodeURIComponent(`Estimado/a Tutor ${tutorNom}, le informamos que en la materia ${materia} del curso ${curso} se han detectado ${datos.length} caso(s) de bajo rendimiento (${etiquetaCrit} menor a ${document.getElementById('umbralRendimiento')?.value || ''}):%0A${detalle}%0AAtentamente, ${profesor}.`);
         window.open(`https://wa.me/593${tutorTel.replace(/[^0-9]/g, '')}?text=${msg}`, '_blank');
     }
     const tablaId = tipo === 'inasistencia' ? 'tablaInasistencia' : 'tablaRendimiento';
@@ -201,6 +207,12 @@ async function cargarInasistencia(grupoId) {
 
 async function cargarRendimiento(grupoId) {
     const umbral = parseFloat(document.getElementById('umbralRendimiento').value) || 0;
+    // Criterio elegido: 'tareas' = promedio de tareas, 'general' = promedio general (nota final)
+    const selCriterio = document.getElementById('criterioRendimiento');
+    const criterio = selCriterio ? selCriterio.value : 'tareas';
+    criterioRendimientoActual = criterio;
+    const campo = criterio === 'general' ? 'nota_final' : 'prom_tareas';
+    const etiqueta = criterio === 'general' ? 'Promedio General' : 'Promedio de Tareas';
     try {
         // Trimestre elegido por el docente (vacío = último con notas reales)
         const trimSel = document.getElementById('trimestreRendimiento');
@@ -218,6 +230,7 @@ async function cargarRendimiento(grupoId) {
                 const pFinal = data.promedio_clase_final != null ? data.promedio_clase_final : '-';
                 txt += ` &nbsp;|&nbsp; Promedio Final de la clase = ${pFinal}`;
             }
+            txt += ` &nbsp;|&nbsp; Criterio de alerta: <strong>${etiqueta} &lt; ${umbral}</strong>`;
             ref.innerHTML = txt;
         }
         if (!data.estudiantes || data.estudiantes.length === 0) {
@@ -226,9 +239,12 @@ async function cargarRendimiento(grupoId) {
             if (btnTutor) btnTutor.style.display = 'none';
             return;
         }
-        // Solo se evalúa a quien tiene promedio de tareas con nota
-        // (sin datos no hay alerta, y '-/' no debe tratarse como 0)
-        const filtrados = data.estudiantes.filter(e => e.tiene_tareas && parseFloat(e.prom_tareas) < umbral);
+        // Solo se evalúa a quien tiene valor NUMÉRICO en el campo del criterio
+        // (sin datos no hay alerta, y '-'/null no debe tratarse como 0)
+        const filtrados = data.estudiantes.filter(e => {
+            const v = parseFloat(e[campo]);
+            return !isNaN(v) && v < umbral;
+        });
         datosRendimientoActual = filtrados;
         if (btnTutor) btnTutor.style.display = (filtrados.length > 0 && filtrados[0].tutor_telefono) ? '' : 'none';
         if (filtrados.length === 0) {
@@ -237,27 +253,27 @@ async function cargarRendimiento(grupoId) {
             return;
         }
         filtrados.forEach((row, i) => {
-            const nota = parseFloat(row.prom_tareas) || 0;
+            const nota = parseFloat(row[campo]) || 0;
             let badge = 'bg-warning text-dark';
             if (nota < 4) badge = 'bg-danger';
             else if (nota < 5) badge = 'bg-danger';
-            const whatsapp = generarWhatsApp(row.nombres_apellidos, row.representante, row.telefono_representante, 'bajo rendimiento', `Promedio de Tareas en Clase hasta la fecha: ${row.prom_tareas}`, row.profesor, row.nombre_materia || row.nombre_grupo, row.nombre_grupo);
+            const whatsapp = generarWhatsApp(row.nombres_apellidos, row.representante, row.telefono_representante, 'bajo rendimiento', `${etiqueta} hasta la fecha: ${row[campo]}`, row.profesor, row.nombre_materia || row.nombre_grupo, row.nombre_grupo);
             tbody.innerHTML += `
                 <tr>
                     <td>${i + 1}</td>
                     <td>${row.cedula}</td>
                     <td>${nombreEstudiante(row.nombres_apellidos, row.discapacidad)}</td>
                     <td>${row.nombre_materia || row.nombre_grupo}</td>
-                    <td class="fw-bold text-danger">${row.prom_tareas}</td>
+                    <td class="${campo === 'prom_tareas' ? 'fw-bold text-danger' : ''}">${row.prom_tareas}</td>
                     <td>${row.proyecto_final}</td>
                     <td>${row.examen_final}</td>
-                    <td>${row.nota_final}</td>
+                    <td class="${campo === 'nota_final' ? 'fw-bold text-danger' : ''}">${row.nota_final}</td>
                     <td><span class="badge ${badge}">${nota < 4 ? 'Crítica' : 'Baja'}</span></td>
                     <td>${whatsapp}</td>
                 </tr>
             `;
         });
-        showNotification(`${filtrados.length} alertas de bajo rendimiento encontradas`, 'warning');    } catch (err) {
+        showNotification(`${filtrados.length} alertas de bajo rendimiento encontradas (${etiqueta})`, 'warning');    } catch (err) {
         console.error('Error:', err);
     }
 }

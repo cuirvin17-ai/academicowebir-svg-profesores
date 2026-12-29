@@ -56,7 +56,7 @@
                     </div>
                 </div>
                 <div class="row mb-3">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold">Curso / Grupo</label>
                         <select id="alertaGrupoSelect" class="form-select" onchange="cargarAlertas()">
                             <option value="">Seleccionar curso...</option>
@@ -76,9 +76,17 @@
                             <option value="3">Trimestre 3</option>
                         </select>
                     </div>
-                    <div class="col-md-2">
-                        <label class="form-label fw-bold">Prom. Tareas Minima</label>
-                        <input type="number" id="umbralRendimiento" class="form-control" value="7" min="0" max="10" step="0.1">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">Alerta si es menor a</label>
+                        <div class="input-group">
+                            <select id="criterioRendimiento" class="form-select" onchange="cargarAlertas()"
+                                title="Generar las alertas de bajo rendimiento según el promedio de tareas o según el promedio general (nota final)">
+                                <option value="tareas">Promedio de Tareas</option>
+                                <option value="general">Promedio General</option>
+                            </select>
+                            <input type="number" id="umbralRendimiento" class="form-control" value="7" min="0" max="10" step="0.1"
+                                title="Nota mínima para generar la alerta">
+                        </div>
                     </div>
                     <% } %>
                     <div class="col-md-2 d-flex align-items-end">
