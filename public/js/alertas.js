@@ -94,67 +94,60 @@ async function cargarGruposAlertas() {
     try {
         const response = await fetch('/api/alertas/list');
         gruposAlertas = await response.json();
-        poblarFiltrosAlertas(gruposAlertas);
-        filtrarGrupos();
+        // Select oculto con TODOS los grupos (mismo orden que gruposAlertas:
+        // exportarPDFAlertas usa selectedIndex para buscar el grupo)
+        const select = document.getElementById('alertaGrupoSelect');
+        if (select) {
+            select.innerHTML = '<option value="">Seleccionar curso...</option>';
+            gruposAlertas.forEach(g => {
+                const option = document.createElement('option');
+                option.value = g.id;
+                option.textContent = textoGrupoAlerta(g);
+                select.appendChild(option);
+            });
+        }
+        filtrarListaGrupos();
     } catch (err) {
         console.error('Error:', err);
         showNotification('Error al cargar cursos', 'danger');
     }
 }
 
-function poblarFiltrosAlertas(datos) {
-    const cursos = [...new Set(datos.map(g => g.curso).filter(Boolean))].sort();
-    const paralelos = [...new Set(datos.map(g => g.paralelo).filter(Boolean))].sort();
-    const materias = [...new Set(datos.map(g => g.nombre_materia).filter(Boolean))].sort();
-    const especialidades = [...new Set(datos.map(g => g.especialidad).filter(Boolean))].sort();
-
-    const selCurso = document.getElementById('filtroCurso');
-    const selParalelo = document.getElementById('filtroParalelo');
-    const selMateria = document.getElementById('filtroMateria');
-    const selEspecialidad = document.getElementById('filtroEspecialidad');
-
-    if (selCurso) {
-        cursos.forEach(c => { selCurso.innerHTML += `<option value="${c}">${c}</option>`; });
-    }
-    if (selParalelo) {
-        paralelos.forEach(p => { selParalelo.innerHTML += `<option value="${p}">${p}</option>`; });
-    }
-    if (selMateria) {
-        materias.forEach(m => { selMateria.innerHTML += `<option value="${m}">${m}</option>`; });
-    }
-    if (selEspecialidad) {
-        especialidades.forEach(e => { selEspecialidad.innerHTML += `<option value="${e}">${e}</option>`; });
-    }
+function textoGrupoAlerta(g) {
+    return `${g.nombre_materia} - ${g.curso} (${g.paralelo}) - ${g.especialidad || 'Sin especialidad'} [${g.total_estudiantes} students]`;
 }
 
-function filtrarGrupos() {
-    const curso = document.getElementById('filtroCurso')?.value || '';
-    const paralelo = document.getElementById('filtroParalelo')?.value || '';
-    const materia = document.getElementById('filtroMateria')?.value || '';
-    const especialidad = document.getElementById('filtroEspecialidad')?.value || '';
+// Buscador dentro del desplegable "Curso / Grupo":
+// filtra por materia, curso, paralelo o especialidad mientras se escribe
+function filtrarListaGrupos() {
+    const cont = document.getElementById('listaGrupos');
+    if (!cont) return;
+    const q = (document.getElementById('buscarGrupo')?.value || '').trim().toLowerCase();
+    const filtrados = gruposAlertas.filter(g =>
+        textoGrupoAlerta(g).toLowerCase().includes(q)
+    );
+    if (filtrados.length === 0) {
+        cont.innerHTML = '<div class="dropdown-item-text text-muted small">Sin resultados</div>';
+        return;
+    }
+    cont.innerHTML = filtrados.map(g =>
+        `<button type="button" class="dropdown-item text-start small" onclick="seleccionarGrupoAlerta(${g.id})">${textoGrupoAlerta(g)}</button>`
+    ).join('');
+}
 
-    let filtrados = gruposAlertas;
-    if (curso) filtrados = filtrados.filter(g => g.curso === curso);
-    if (paralelo) filtrados = filtrados.filter(g => g.paralelo === paralelo);
-    if (materia) filtrados = filtrados.filter(g => g.nombre_materia === materia);
-    if (especialidad) filtrados = filtrados.filter(g => g.especialidad === especialidad);
-
+function seleccionarGrupoAlerta(id) {
     const select = document.getElementById('alertaGrupoSelect');
-    select.innerHTML = '<option value="">Seleccionar curso...</option>';
-    filtrados.forEach(g => {
-        const option = document.createElement('option');
-        option.value = g.id;
-        option.textContent = `${g.nombre_materia} - ${g.curso} (${g.paralelo}) - ${g.especialidad || 'Sin especialidad'} [${g.total_estudiantes} students]`;
-        select.appendChild(option);
-    });
-}
-
-function limpiarFiltrosAlertas() {
-    ['filtroCurso', 'filtroParalelo', 'filtroMateria', 'filtroEspecialidad'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    filtrarGrupos();
+    if (select) select.value = String(id);
+    const g = gruposAlertas.find(x => String(x.id) === String(id));
+    const span = document.getElementById('textoGrupoSeleccionado');
+    if (span) span.textContent = g ? textoGrupoAlerta(g) : 'Seleccionar curso...';
+    const buscar = document.getElementById('buscarGrupo');
+    if (buscar) buscar.value = '';
+    // Cerrar el desplegable (data-bs-auto-close="outside" no cierra al hacer clic dentro)
+    if (typeof bootstrap !== 'undefined' && document.getElementById('btnBuscarGrupo')) {
+        bootstrap.Dropdown.getOrCreateInstance(document.getElementById('btnBuscarGrupo')).hide();
+    }
+    cargarAlertas();
 }
 
 async function cargarAlertas() {
