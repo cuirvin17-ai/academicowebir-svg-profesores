@@ -107,6 +107,24 @@
                     </div>
                 </div>
 
+                <!-- Periodo (fecha de envio): para separar las esquelas por trimestre -->
+                <div class="row mb-2 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold"><i class="fas fa-calendar-days me-1 text-success"></i>Fecha de envio desde</label>
+                        <input type="date" class="form-control form-control-sm" id="filtroFechaDesde" onchange="cargarEsquelas()">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">Fecha de envio hasta</label>
+                        <input type="date" class="form-control form-control-sm" id="filtroFechaHasta" onchange="cargarEsquelas()">
+                    </div>
+                    <div class="col-md-6 d-flex align-items-end">
+                        <small class="text-muted me-3">Ej: trimestre 1 = 01/10/2026 a 31/12/2026</small>
+                        <button class="btn btn-outline-secondary btn-sm" onclick="limpiarPeriodo()" title="Quitar el filtro de fechas">
+                            <i class="fas fa-eraser me-1"></i>Limpiar periodo
+                        </button>
+                    </div>
+                </div>
+
                 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                     <span id="resumenEsquelas" class="text-muted"></span>
                     <div>
@@ -352,11 +370,15 @@
                 const curso = document.getElementById('filtroCurso').value;
                 const paralelo = document.getElementById('filtroParalelo').value;
                 const especialidad = document.getElementById('filtroEspecialidad').value;
+                const desde = document.getElementById('filtroFechaDesde').value;
+                const hasta = document.getElementById('filtroFechaHasta').value;
                 let url = '/api/esquelas?';
                 if (estado) url += `estado=${estado}&`;
                 if (curso) url += `curso=${encodeURIComponent(curso)}&`;
                 if (paralelo) url += `paralelo=${encodeURIComponent(paralelo)}&`;
                 if (especialidad) url += `especialidad=${encodeURIComponent(especialidad)}&`;
+                if (desde) url += `desde=${desde}&`;
+                if (hasta) url += `hasta=${hasta}&`;
                 if (q) url += `q=${encodeURIComponent(q)}`;
                 const res = await fetch(url);
                 const data = await res.json();
@@ -514,6 +536,12 @@
         }
 
         // ===== Descargas (Excel y PDF de las esquelas listadas) =====
+        function limpiarPeriodo() {
+            document.getElementById('filtroFechaDesde').value = '';
+            document.getElementById('filtroFechaHasta').value = '';
+            cargarEsquelas();
+        }
+
         function resumenFiltros() {
             const partes = [];
             const estado = document.getElementById('filtroEstado').value;
@@ -521,10 +549,16 @@
             const paralelo = document.getElementById('filtroParalelo').value;
             const especialidad = document.getElementById('filtroEspecialidad').value;
             const q = document.getElementById('filtroTexto').value.trim();
+            const desde = document.getElementById('filtroFechaDesde').value;
+            const hasta = document.getElementById('filtroFechaHasta').value;
             if (estado) partes.push(estado === 'pendiente' ? 'Pendientes' : 'Atendidas');
             if (curso) partes.push(`Curso ${curso}`);
             if (paralelo) partes.push(`Paralelo ${paralelo}`);
             if (especialidad) partes.push(`Especialidad ${especialidad}`);
+            if (desde || hasta) {
+                const corta = f => f ? f.split('-').reverse().join('/') : '...';
+                partes.push(`Periodo: ${corta(desde)} a ${corta(hasta)}`);
+            }
             if (q) partes.push(`Busqueda: ${q}`);
             return partes.length ? partes.join(' | ') : 'Todas las esquelas';
         }

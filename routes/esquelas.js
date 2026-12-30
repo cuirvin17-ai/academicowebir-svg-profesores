@@ -56,11 +56,11 @@ router.get('/grupos', async (req, res) => {
     }
 });
 
-// Listar esquelas del año lectivo (filtros: estado, texto)
+// Listar esquelas del año lectivo (filtros: estado, texto, curso, periodo)
 router.get('/', async (req, res) => {
     const db = req.db;
     const user = req.session.user;
-    const { estado, q, curso, paralelo, especialidad } = req.query;
+    const { estado, q, curso, paralelo, especialidad, desde, hasta } = req.query;
     try {
         let sql = `
             SELECT e.*, est.nombres_apellidos, est.cedula, est.curso, est.paralelo, est.especialidad
@@ -82,6 +82,16 @@ router.get('/', async (req, res) => {
         if (especialidad) {
             sql += ' AND est.especialidad = ?';
             params.push(especialidad);
+        }
+        // Periodo por fecha de envio (para separar por trimestres)
+        const esFecha = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+        if (desde && esFecha(desde)) {
+            sql += ' AND e.fecha_envio >= ?';
+            params.push(desde);
+        }
+        if (hasta && esFecha(hasta)) {
+            sql += ' AND e.fecha_envio <= ?';
+            params.push(hasta);
         }
         if (q) {
             sql += ' AND (est.nombres_apellidos LIKE ? OR est.cedula LIKE ?)';
