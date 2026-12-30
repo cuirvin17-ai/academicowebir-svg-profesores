@@ -41,6 +41,7 @@ async function generarInforme() {
 
     document.getElementById('contenidoInforme').style.display = 'block';
     document.getElementById('btnExportarPDF').style.display = 'inline-block';
+    document.getElementById('btnExportarWord').style.display = 'inline-block';
     document.getElementById('btnExportarExcel').style.display = 'inline-block';
 
     if (tipo === 'acta') {
@@ -266,7 +267,8 @@ function repetirAnalisisATodos() {
     showNotification('Valores repetidos a todos los estudiantes', 'success');
 }
 
-function exportarPDFInforme() {
+// Elemento del informe a exportar (acta o asignatura) + nombre de archivo
+function elementoParaExportarInforme() {
     const tipo = document.getElementById('tipoInforme').value;
     const trimestre = document.getElementById('informeTrimestre').value;
     const esFinal = trimestre === '3' && tipo === 'asignatura';
@@ -275,56 +277,63 @@ function exportarPDFInforme() {
 
     if (tipo === 'acta') {
         elemento = document.getElementById('contenedorActa');
-        nombreArchivo = 'acta_calificaciones.pdf';
+        nombreArchivo = 'acta_calificaciones';
     } else {
         elemento = document.getElementById('contenedorAsignatura');
-        nombreArchivo = esFinal ? 'informe_final.pdf' : 'informe_asignatura.pdf';
+        nombreArchivo = esFinal ? 'informe_final' : 'informe_asignatura';
     }
 
     if (!elemento || elemento.style.display === 'none') {
         showNotification('Primero genere un informe', 'warning');
-        return;
+        return null;
     }
+    return { tipo, esFinal, elemento, nombreArchivo };
+}
 
-    const prevWidth = elemento.style.width;
-    const prevMinWidth = elemento.style.minWidth;
-
-    if (esFinal) {
-        const sf = document.getElementById('seccionesFinales');
-        const st = document.getElementById('seccionesTrimestrales');
+// En el informe final se muestran también las secciones trimestrales/anuales
+// durante la exportación (igual que siempre) y al final se restaura
+function conSeccionesInforme(ctx, callback) {
+    const sf = document.getElementById('seccionesFinales');
+    const st = document.getElementById('seccionesTrimestrales');
+    const prevSf = sf ? sf.style.display : '';
+    const prevSt = st ? st.style.display : '';
+    if (ctx.esFinal) {
         if (sf) sf.style.display = 'block';
         if (st) st.style.display = 'block';
-        elemento.style.width = '1000px';
-        elemento.style.minWidth = '1000px';
-    } else if (tipo === 'acta') {
-        elemento.style.width = '1000px';
-        elemento.style.minWidth = '1000px';
-    } else {
-        elemento.style.width = '990px';
-        elemento.style.minWidth = '990px';
     }
-
-    const config = {
-        margin: 5,
-        filename: nombreArchivo,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'mm', format: 'letter', orientation: 'landscape' }
-    };
-
-    if (esFinal) {
-        html2pdf().set(config).from(elemento).save().then(() => {
-            elemento.style.width = prevWidth;
-            elemento.style.minWidth = prevMinWidth;
-            showNotification('PDF generado', 'success');
-        });
-    } else {
-        html2pdf().set(config).from(elemento).save().then(() => {
-            elemento.style.width = prevWidth;
-            elemento.style.minWidth = prevMinWidth;
-            showNotification('PDF generado', 'success');
-        });
+    try {
+        callback();
+    } finally {
+        if (sf) sf.style.display = prevSf;
+        if (st) st.style.display = prevSt;
     }
+}
+
+// PDF con TEXTO REAL (recorre el documento: títulos, secciones y tablas)
+function exportarPDFInforme() {
+    const ctx = elementoParaExportarInforme();
+    if (!ctx) return;
+    conSeccionesInforme(ctx, () => {
+        exportarPDFDocumento(ctx.elemento, {
+            nombreArchivo: ctx.nombreArchivo,
+            formato: 'letter',
+            orientacion: 'landscape'
+        });
+        showNotification('PDF generado', 'success');
+    });
+}
+
+// Word editable con la maquetación completa del informe
+function exportarWordInforme() {
+    const ctx = elementoParaExportarInforme();
+    if (!ctx) return;
+    conSeccionesInforme(ctx, () => {
+        exportarWordDocumento(ctx.elemento, {
+            titulo: ctx.tipo === 'acta' ? 'Acta de Calificaciones' : 'Informe Trimestral de Asignatura',
+            nombreArchivo: ctx.nombreArchivo
+        });
+        showNotification('Word generado', 'success');
+    });
 }
 
 function exportarExcelInforme() {

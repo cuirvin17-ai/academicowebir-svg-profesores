@@ -605,50 +605,93 @@ function construirEncabezadoPDF(tipoReporte) {
     return html;
 }
 
-function exportarPDF(tablaId, titulo, subtitulo) {
-    const tabla = document.getElementById(tablaId);
-    const config = {
-        margin: [10, 5, 10, 5],
-        filename: tablaId + '.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
-    };
-    const div = document.createElement('div');
-    div.style.width = '100%';
-    let html = construirEncabezadoPDF('Estudiante');
-    if (subtitulo) {
-        html += '<p style="text-align:center; margin-bottom:5px; font-size:12px;">' + subtitulo + '</p>';
+// Encabezado como texto (para PDF/Word con texto real, sin capturas)
+function encabezadoReporteText(tipoReporte) {
+    if (materiaActual) {
+        const esp = materiaActual.especialidad ? ' - ' + materiaActual.especialidad : '';
+        return {
+            titulo: 'Reporte por ' + tipoReporte + ' - ' + materiaActual.nombre,
+            subtitulo: 'Materia – ' + materiaActual.nombre + ' (' + materiaActual.curso + ' ' + materiaActual.paralelo + esp + ') | Docente - ' + (materiaActual.profesor || 'Sin asignar')
+        };
     }
-    div.innerHTML = html + tabla.outerHTML;
-    html2pdf().set(config).from(div).save();
+    return { titulo: 'Reporte por ' + tipoReporte, subtitulo: '' };
+}
+
+function tablaReporteParaExport(tablaId) {
+    const tabla = document.getElementById(tablaId);
+    if (!tabla) return null;
+    return tabla;
+}
+
+function exportarPDF(tablaId, titulo, subtitulo) {
+    const tabla = tablaReporteParaExport(tablaId);
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText('Estudiante');
+    exportarPDFTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: subtitulo || enc.subtitulo,
+        nombreArchivo: tablaId
+    });
+}
+
+function exportarWord(tablaId) {
+    const tabla = tablaReporteParaExport(tablaId);
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText('Estudiante');
+    exportarWordTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: enc.subtitulo,
+        nombreArchivo: tablaId
+    });
 }
 
 function exportarPDFNotasMateria() {
-    const tabla = document.getElementById('tablaNotasCurso');
-    const config = {
-        margin: [10, 5, 10, 5],
-        filename: 'Reporte_Notas_Materia.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
-    };
-    const div = document.createElement('div');
-    div.innerHTML = construirEncabezadoPDF('Notas') + tabla.outerHTML;
-    html2pdf().set(config).from(div).save();
+    const tabla = tablaReporteParaExport('tablaNotasCurso');
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText('Notas');
+    exportarPDFTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: enc.subtitulo,
+        nombreArchivo: 'Reporte_Notas_Materia'
+    });
+}
+
+function exportarWordNotasMateria() {
+    const tabla = tablaReporteParaExport('tablaNotasCurso');
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText('Notas');
+    exportarWordTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: enc.subtitulo,
+        nombreArchivo: 'Reporte_Notas_Materia'
+    });
+}
+
+function tipoReporteConDocente(titulo) {
+    return titulo.includes('Asistencia') ? 'Asistencia'
+        : titulo.includes('Comentario') ? 'Comentarios'
+        : titulo.includes('WhatsApp') ? 'Mensajes WhatsApp'
+        : titulo;
 }
 
 function exportarPDFConDocente(tablaId, titulo) {
-    const tabla = document.getElementById(tablaId);
-    const config = {
-        margin: [10, 5, 10, 5],
-        filename: tablaId + '.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
-    };
-    const tipo = titulo.includes('Asistencia') ? 'Asistencia' : titulo.includes('Comentario') ? 'Comentarios' : titulo.includes('WhatsApp') ? 'Mensajes WhatsApp' : titulo;
-    const div = document.createElement('div');
-    div.innerHTML = construirEncabezadoPDF(tipo) + tabla.outerHTML;
-    html2pdf().set(config).from(div).save();
+    const tabla = tablaReporteParaExport(tablaId);
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText(tipoReporteConDocente(titulo));
+    exportarPDFTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: enc.subtitulo,
+        nombreArchivo: tablaId
+    });
+}
+
+function exportarWordConDocente(tablaId, titulo) {
+    const tabla = tablaReporteParaExport(tablaId);
+    if (!tabla) { showNotification('No hay datos para exportar', 'warning'); return; }
+    const enc = encabezadoReporteText(tipoReporteConDocente(titulo));
+    exportarWordTabla(tabla, {
+        titulo: enc.titulo,
+        subtitulo: enc.subtitulo,
+        nombreArchivo: tablaId
+    });
 }

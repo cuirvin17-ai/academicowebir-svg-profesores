@@ -10,7 +10,9 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js" defer></script>
     <script src="/js/main.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script src="/js/exportaciones.js" defer></script>
     <script src="/js/reportes.js?v=4" defer></script>
 </head>
 <body>
@@ -80,12 +82,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaAsistenciaCurso')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDFConDocente('tablaAsistenciaCurso', 'Reporte de Asistencia por Materia')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWordConDocente('tablaAsistenciaCurso', 'Reporte de Asistencia por Materia')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -136,12 +141,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaAsistenciaEstudiante')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDF('tablaAsistenciaEstudiante', 'Reporte de Asistencia por Estudiante')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWord('tablaAsistenciaEstudiante')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -206,12 +214,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaNotasCurso')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDFNotasMateria()">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWordNotasMateria()">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -264,12 +275,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaNotasEstudiante')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDF('tablaNotasEstudiante', 'Reporte de Notas por Estudiante')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWord('tablaNotasEstudiante')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -337,12 +351,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaComentariosMateria')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDFConDocente('tablaComentariosMateria', 'Reporte de Comentarios por Materia')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWordConDocente('tablaComentariosMateria', 'Reporte de Comentarios por Materia')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -390,12 +407,15 @@
                                                 </button>
                                             </div>
                                             <div class="col-md-3">
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex gap-1 flex-wrap">
                                                     <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaComentariosEstudiante')">
                                                         <i class="fas fa-file-excel me-1"></i> Excel
                                                     </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDF('tablaComentariosEstudiante', 'Reporte de Comentarios por Estudiante')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWord('tablaComentariosEstudiante')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                                 </div>
                                             </div>
@@ -460,12 +480,15 @@
                                         </button>
                                     </div>
                                     <div class="col-md-2">
-                                        <div class="d-flex gap-1">
+                                        <div class="d-flex gap-1 flex-wrap">
                                             <button class="btn btn-success flex-fill" onclick="exportarExcel('tablaHistorialWhatsApp')">
                                                 <i class="fas fa-file-excel me-1"></i> Excel
                                             </button>
                                                     <button class="btn btn-danger flex-fill" onclick="exportarPDFConDocente('tablaHistorialWhatsApp', 'Historial de Mensajes WhatsApp')">
                                                         <i class="fas fa-file-pdf me-1"></i> PDF
+                                                    </button>
+                                                    <button class="btn btn-primary flex-fill" onclick="exportarWordConDocente('tablaHistorialWhatsApp', 'Historial de Mensajes WhatsApp')">
+                                                        <i class="fas fa-file-word me-1"></i> Word
                                                     </button>
                                         </div>
                                     </div>

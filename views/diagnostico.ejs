@@ -9,7 +9,9 @@
     <link rel="stylesheet" href="/css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js" defer></script>
     <script src="/js/main.js" defer></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script src="/js/exportaciones.js" defer></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
     <style>
         .nota-input { width: 70px; text-align: center; }
@@ -75,6 +77,9 @@
                             </button>
                             <button class="btn btn-action btn-pdf btn-sm" onclick="exportarPDFDiagnostico()">
                                 <i class="fas fa-file-pdf"></i> PDF
+                            </button>
+                            <button class="btn btn-action btn-word btn-sm" onclick="exportarWordDiagnostico()">
+                                <i class="fas fa-file-word"></i> Word
                             </button>
                             <button class="btn btn-action btn-excel btn-sm" onclick="exportarExcelDiagnostico()">
                                 <i class="fas fa-file-excel"></i> Excel
@@ -568,60 +573,85 @@
             XLSX.writeFile(wb, `Diagnostico_${materia}_${grupo}.xlsx`);
         }
 
-        function exportarPDFDiagnostico() {
+        // Construye la tabla de diagnóstico como HTML (misma lógica que siempre,
+        // pero ahora se exporta con TEXTO REAL en vez de captura con html2pdf)
+        function construirTablaDiagnostico() {
             const tabla = document.getElementById('tablaDiag');
-            if (!tabla || tabla.rows.length <= 1) return alert('No hay datos para exportar');
+            if (!tabla || tabla.rows.length <= 1) return null;
             const grupo = document.getElementById('nombreGrupoDiag').textContent;
             const materia = document.getElementById('materia_diag').value;
             const modoLabel = getModoCalculo() === 'suma' ? 'Suma' : 'Promedio';
 
-            let pdfHtml = `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:11px;">
+            let html = `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:11px;">
                 <thead><tr style="background:#5b7fa8;color:#fff;">
                     <th>Estudiante</th>`;
             for (let i = 1; i <= numDestrezas; i++) {
-                pdfHtml += `<th style="text-align:center">${nombresDestrezas[i] || 'D'+i}</th>`;
+                html += `<th style="text-align:center">${nombresDestrezas[i] || 'D' + i}</th>`;
             }
-            pdfHtml += `<th style="text-align:center">${modoLabel}</th>
-                <th style="text-center">Descripcion</th></tr></thead><tbody>`;
+            html += `<th style="text-align:center">${modoLabel}</th>
+                <th>Descripcion</th></tr></thead><tbody>`;
 
             const inputs = tabla.querySelectorAll('tr[data-estudiante]');
             inputs.forEach(tr => {
                 const estId = tr.dataset.estudiante;
                 const nombre = tr.cells[0].textContent;
-                pdfHtml += `<tr><td>${nombre}</td>`;
+                html += `<tr><td>${nombre}</td>`;
                 for (let i = 0; i < numDestrezas; i++) {
                     const inp = tr.querySelector(`input[data-idx="${i}"]`);
-                    pdfHtml += `<td style="text-align:center">${inp ? (inp.value || '-') : '-'}</td>`;
+                    html += `<td style="text-align:center">${inp ? (inp.value || '-') : '-'}</td>`;
                 }
                 const totalEl = tr.querySelector(`.total-${estId}`);
                 const descEl = tr.querySelector(`.desc-${estId}`);
-                pdfHtml += `<td style="text-align:center;font-weight:bold">${totalEl ? totalEl.textContent : '-'}</td>`;
-                pdfHtml += `<td style="text-align:center">${descEl ? descEl.textContent : '-'}</td></tr>`;
+                html += `<td style="text-align:center;font-weight:bold">${totalEl ? totalEl.textContent : '-'}</td>`;
+                html += `<td style="text-align:center">${descEl ? descEl.textContent : '-'}</td></tr>`;
             });
 
             const promRow = tabla.querySelector('tr.table-secondary');
             if (promRow) {
-                pdfHtml += `<tr style="background:#e9ecef;font-weight:bold"><td>PROMEDIOS</td>`;
+                html += `<tr style="background:#e9ecef;font-weight:bold"><td>PROMEDIOS</td>`;
                 const cells = promRow.querySelectorAll('td');
                 for (let i = 1; i < cells.length; i++) {
-                    pdfHtml += `<td style="text-align:center">${cells[i].textContent}</td>`;
+                    html += `<td style="text-align:center">${cells[i].textContent}</td>`;
                 }
-                pdfHtml += '</tr>';
+                html += '</tr>';
             }
-            pdfHtml += '</tbody></table>';
+            html += '</tbody></table>';
+            return { html, grupo, materia };
+        }
 
-            const config = {
-                margin: [10, 5, 10, 5],
-                filename: `Diagnostico_${materia}_${grupo}.pdf`,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { scale: 2 },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        // Inserta la tabla temporal fuera de pantalla, exporta y la elimina
+        function conTablaDiagnostico(callback) {
+            const datos = construirTablaDiagnostico();
+            if (!datos) { alert('No hay datos para exportar'); return; }
+            const cont = document.createElement('div');
+            cont.style.cssText = 'position:absolute; left:-9999px; top:0;';
+            cont.innerHTML = datos.html;
+            document.body.appendChild(cont);
+            try {
+                callback(cont.querySelector('table'), datos);
+            } finally {
+                cont.remove();
+            }
+        }
+
+        function opcionesDiagnostico(datos) {
+            return {
+                titulo: 'Prueba de Diagnostico',
+                subtitulo: `${datos.materia} - ${datos.grupo} | Docente: <%= user.nombre || '' %>`,
+                nombreArchivo: `Diagnostico_${datos.materia}_${datos.grupo}`
             };
-            const div = document.createElement('div');
-            div.innerHTML = `<h4 style="text-align:center;margin-bottom:5px;">Prueba de Diagnostico</h4>
-                <h5 style="text-align:center;margin-bottom:5px;">${materia} - ${grupo}</h5>
-                <p style="text-align:center;margin-bottom:10px;"><strong>Docente:</strong> <%= user.nombre || '' %></p>` + pdfHtml;
-            html2pdf().set(config).from(div).save();
+        }
+
+        function exportarPDFDiagnostico() {
+            conTablaDiagnostico((tabla, datos) => {
+                exportarPDFTabla(tabla, opcionesDiagnostico(datos));
+            });
+        }
+
+        function exportarWordDiagnostico() {
+            conTablaDiagnostico((tabla, datos) => {
+                exportarWordTabla(tabla, opcionesDiagnostico(datos));
+            });
         }
 
         async function guardarDiagnosticos() {

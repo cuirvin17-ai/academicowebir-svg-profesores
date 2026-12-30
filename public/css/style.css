@@ -84,6 +84,12 @@ body {
 }
 .btn-excel:hover { background: linear-gradient(135deg, #5e8e6d, #4f7d5e); color: white; }
 
+.btn-word {
+    background: linear-gradient(135deg, #5a83b3, #4a719f);
+    color: white;
+}
+.btn-word:hover { background: linear-gradient(135deg, #4f77a6, #41638f); color: white; }
+
 .btn-tarea {
     background: linear-gradient(135deg, #7d83bf, #686ead);
     color: white;

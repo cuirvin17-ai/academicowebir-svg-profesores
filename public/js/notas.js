@@ -1447,19 +1447,28 @@ function guardarComentario(notaId, comentario, el) {
 }
 
 function exportarPDFNotas() {
+    const clone = prepararCopiaNotas();
+    if (!clone) return;
+    exportarPDFTabla(clone, opcionesExportNotas());
+}
+
+function exportarWordNotas() {
+    const clone = prepararCopiaNotas();
+    if (!clone) return;
+    exportarWordTabla(clone, opcionesExportNotas());
+}
+
+// Clona la tabla de notas lista para exportar: inputs por su valor, sin iconos
+// de comentarios ni botones, y encabezados verticales horizontales
+function prepararCopiaNotas() {
     const tabla = document.getElementById('tablaNotas');
     if (!tabla || tabla.querySelector('tbody').rows.length === 0) {
         showNotification('No hay datos para exportar', 'warning');
-        return;
-    }
-    if (typeof html2pdf === 'undefined') {
-        showNotification('Librería PDF no cargada. Recargue la página.', 'danger');
-        return;
+        return null;
     }
     const grupo = document.getElementById('nombreGrupoSeleccionado').textContent || '';
     const materia = document.getElementById('materia_notas').value || '';
     const trimestreVal = document.getElementById('trimestre_notas').value || '';
-    const trimestreText = trimestreVal === 'final' ? 'Promedio Final' : `Trimestre ${trimestreVal}`;
 
     // Clonar tabla y reemplazar inputs por su valor, y encabezados verticales por horizontales
     const clone = tabla.cloneNode(true);
@@ -1486,18 +1495,20 @@ function exportarPDFNotas() {
             div.style.whiteSpace = 'normal';
         });
     });
+    return clone;
+}
 
-    const config = {
-        margin: [10, 5, 10, 5],
-        filename: `Notas_${grupo}_${trimestreText.replace(/\s/g, '_')}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+function opcionesExportNotas() {
+    const grupo = document.getElementById('nombreGrupoSeleccionado').textContent || '';
+    const materia = document.getElementById('materia_notas').value || '';
+    const trimestreVal = document.getElementById('trimestre_notas').value || '';
+    const trimestreText = trimestreVal === 'final' ? 'Promedio Final' : `Trimestre ${trimestreVal}`;
+    return {
+        titulo: 'Notas - ' + materia + ' - ' + grupo,
+        subtitulo: trimestreText + ' | Docente: ' + (typeof nombreDocente !== 'undefined' ? nombreDocente : ''),
+        nombreArchivo: `Notas_${grupo}_${trimestreText.replace(/\s/g, '_')}`,
+        fuente: 7.5
     };
-    const div = document.createElement('div');
-    div.innerHTML = '<h4 style="text-align:center; margin-bottom:5px;">Notas - ' + materia + ' - ' + grupo + ' - ' + trimestreText + '</h4><p style="text-align:center; margin-bottom:10px;"><strong>Docente:</strong> ' + (typeof nombreDocente !== 'undefined' ? nombreDocente : '') + '</p>';
-    div.appendChild(clone);
-    html2pdf().set(config).from(div).save();
 }
 
 function exportarExcelNotas() {
