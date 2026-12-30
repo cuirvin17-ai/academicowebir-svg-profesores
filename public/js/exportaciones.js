@@ -260,31 +260,57 @@ function exportarWordTabla(tabla, ops) {
     const nota = ops.nota ? `<p class="fecha">${escapar(ops.nota)}</p>` : '';
     const fecha = new Date().toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
 
+    // Anchos de columna FIJOS (en cm) para que la tabla nunca se salga de la
+    // página en Word: primera columna más ancha (nombres), el resto repartido.
+    // Suma = 27.3cm = A4 horizontal con márgenes de 1.2cm por lado.
+    const anchoUtil = ops.anchoUtilCm || 27.3;
+    const nCols = Math.max(1, datos.columnas);
+    const anchoPrimera = nCols > 1
+        ? Math.min(5.5, Math.max(3.4, anchoUtil * 0.17))
+        : anchoUtil;
+    const anchoResto = nCols > 1 ? (anchoUtil - anchoPrimera) / (nCols - 1) : anchoUtil;
+    let colgroup = '';
+    if (nCols > 1) {
+        const cols = [];
+        for (let i = 0; i < nCols; i++) {
+            cols.push(`<col style="width:${(i === 0 ? anchoPrimera : anchoResto).toFixed(2)}cm">`);
+        }
+        colgroup = `<colgroup>${cols.join('')}</colgroup>`;
+    }
+
     const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head>
 <meta charset="utf-8">
+<meta name="ProgId" content="Word.Document">
 <title>${escapar(ops.titulo || 'Reporte')}</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]-->
 <style>
+    /* Página horizontal (landscape): @page normal + sección mso, que es la
+       que Word desktop realmente aplica en archivos .doc generados por HTML */
     @page { size: 29.7cm 21cm; margin: 1.2cm; }
+    @page Section1 { size: 29.7cm 21cm; margin: 1.2cm; mso-page-orientation: landscape; }
+    div.Section1 { page: Section1; }
     body { font-family: Arial, Helvetica, sans-serif; color: #212529; }
     h1 { font-size: 16pt; text-align: center; margin: 0 0 4pt; }
     p.sub { text-align: center; font-size: 10pt; margin: 0 0 2pt; }
     p.fecha { text-align: center; font-size: 9pt; color: #666; margin: 0 0 12pt; }
-    table { border-collapse: collapse; width: 100%; }
-    th { background: #212529; color: #ffffff; font-size: 9pt; text-align: left; padding: 4pt 5pt; border: 0.5pt solid #9aa0a6; }
-    td { font-size: 9pt; padding: 3pt 5pt; border: 0.5pt solid #b8bdc4; }
+    table { border-collapse: collapse; table-layout: fixed; width: ${anchoUtil}cm; }
+    th { background: #212529; color: #ffffff; font-size: 8.5pt; text-align: left; padding: 3pt 4pt; border: 0.5pt solid #9aa0a6; word-wrap: break-word; overflow-wrap: break-word; }
+    td { font-size: 8.5pt; padding: 3pt 4pt; border: 0.5pt solid #b8bdc4; word-wrap: break-word; overflow-wrap: break-word; }
 </style>
 </head>
 <body>
+<div class="Section1">
     ${ops.titulo ? `<h1>${escapar(ops.titulo)}</h1>` : ''}
     ${subtitulo}
     <p class="fecha">Generado: ${escapar(fecha)}${nota ? ' — ' + escapar(ops.nota) : ''}</p>
     <table>
+        ${colgroup}
         <thead>${encabezado}</thead>
         <tbody>${filas}</tbody>
     </table>
+</div>
 </body>
 </html>`;
 
@@ -422,10 +448,14 @@ function exportarWordDocumento(elemento, ops) {
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head>
 <meta charset="utf-8">
+<meta name="ProgId" content="Word.Document">
 <title>${escaparHTMLExport(ops.titulo || 'Documento')}</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]-->
 <style>
+    /* Página horizontal (landscape) confiable en Word desktop */
     @page { size: 29.7cm 21cm; margin: 1.2cm; }
+    @page Section1 { size: 29.7cm 21cm; margin: 1.2cm; mso-page-orientation: landscape; }
+    div.Section1 { page: Section1; }
     body { font-family: Arial, Helvetica, sans-serif; color: #000000; font-size: 10pt; }
     .text-center { text-align: center; }
     .text-muted { color: #666666; }
@@ -435,13 +465,13 @@ function exportarWordDocumento(elemento, ops) {
     .informe-label { font-weight: bold; font-size: 10.5pt; margin: 8pt 0 3pt; }
     p { margin: 2pt 0; }
     table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; }
-    th, td { border: 1px solid #555555; padding: 3pt 5pt; font-size: 9pt; vertical-align: top; }
+    th, td { border: 1px solid #555555; padding: 3pt 5pt; font-size: 9pt; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
     th { background: #e9ecef; font-weight: bold; text-align: center; }
     thead.table-dark th, .table-dark th { background: #212529; color: #ffffff; }
     .table-striped tbody tr:nth-child(odd) { background: #f5f6f8; }
 </style>
 </head>
-<body>${clon.innerHTML}</body>
+<body><div class="Section1">${clon.innerHTML}</div></body>
 </html>`;
 
     descargarBlobExport(new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' }),
