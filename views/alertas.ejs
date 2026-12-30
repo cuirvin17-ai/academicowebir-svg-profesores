@@ -8,8 +8,9 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/css/style.css">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
     <script src="/js/main.js" defer></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="/js/alertas.js" defer></script>
     <style>
         /* ===== Alertas: controles y pestañas más claros ===== */
@@ -147,6 +148,9 @@
                             <button id="btnTutorRendimiento" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('rendimiento')">
                                 <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor
                             </button>
+                            <button class="btn btn-primary btn-sm" onclick="exportarWordAlertas('tablaRendimiento', 'Alertas de Bajo Rendimiento')">
+                                <i class="fas fa-file-word me-1"></i> Word
+                            </button>
                             <button class="btn btn-danger btn-sm" onclick="exportarPDFAlertas('tablaRendimiento', 'Alertas de Bajo Rendimiento')">
                                 <i class="fas fa-file-pdf me-1"></i> PDF
                             </button>
@@ -191,6 +195,9 @@
                         <div class="d-flex justify-content-end mb-2 gap-1">
                             <button id="btnTutorInasistencia" class="btn btn-info btn-sm" style="display:none" onclick="enviarWhatsAppTutor('inasistencia')">
                                 <i class="fab fa-whatsapp me-1"></i> Enviar Resumen al Tutor
+                            </button>
+                            <button class="btn btn-primary btn-sm" onclick="exportarWordAlertas('tablaInasistencia', 'Alertas de Inasistencia')">
+                                <i class="fas fa-file-word me-1"></i> Word
                             </button>
                             <button class="btn btn-danger btn-sm" onclick="exportarPDFAlertas('tablaInasistencia', 'Alertas de Inasistencia')">
                                 <i class="fas fa-file-pdf me-1"></i> PDF

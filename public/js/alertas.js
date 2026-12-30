@@ -5,30 +5,169 @@ let datosRendimientoActual = [];
 // 'tareas' (promedio de tareas) o 'general' (promedio general / nota final)
 let criterioRendimientoActual = 'tareas';
 
-function exportarPDFAlertas(tablaId, titulo) {
+// ===== Exportación de tablas de Alertas (texto real, sin capturas) =====
+// Devuelve encabezados y filas de la tabla, sin la columna WhatsApp (es un botón)
+function datosTablaAlerta(tablaId) {
     const tabla = document.getElementById(tablaId);
-    if (!tabla) return;
+    if (!tabla) return null;
+    const ths = Array.from(tabla.querySelectorAll('thead th'));
+    const cols = ths
+        .map((th, i) => ({ i, texto: th.innerText.trim() }))
+        .filter(c => !/whatsapp/i.test(c.texto));
+    const encabezados = cols.map(c => c.texto);
+    const filas = [];
+    let mensajeVacio = '';
+    Array.from(tabla.querySelectorAll('tbody tr')).forEach(tr => {
+        const celdas = Array.from(tr.querySelectorAll('td'));
+        if (celdas.length <= 1) {
+            // Fila de mensaje ("No hay alertas...", "Seleccione un curso")
+            const txt = celdas.map(c => c.innerText.trim()).join(' ').trim();
+            if (txt) mensajeVacio = txt;
+            return;
+        }
+        filas.push(cols.map(c => (celdas[c.i] ? celdas[c.i].innerText.trim() : '')));
+    });
+    return { encabezados, filas, mensajeVacio };
+}
+
+function subtituloGrupoAlerta() {
     const select = document.getElementById('alertaGrupoSelect');
-    const idx = select.selectedIndex;
+    const idx = select ? select.selectedIndex : -1;
     const grupo = idx > 0 ? gruposAlertas[idx - 1] : null;
-    const profesor = grupo?.profesor || '';
-    const curso = grupo?.curso || '';
-    const paralelo = grupo?.paralelo || '';
-    const especialidad = grupo?.especialidad || '';
-    const materia = grupo?.nombre_materia || '';
-    const config = {
-        margin: [10, 5, 10, 5],
-        filename: tablaId + '.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
-    };
-    const div = document.createElement('div');
-    let subtitulo = `${materia} - ${curso} (${paralelo})`;
-    if (especialidad) subtitulo += ` - ${especialidad}`;
-    if (profesor) subtitulo += ` | Docente: ${profesor}`;
-    div.innerHTML = `<h4 style="text-align:center; margin-bottom:5px;">${titulo}</h4><p style="text-align:center; margin-bottom:10px;"><strong>${subtitulo}</strong></p>` + tabla.outerHTML;
-    html2pdf().set(config).from(div).save();
+    if (!grupo) return '';
+    let subtitulo = `${grupo.nombre_materia} - ${grupo.curso} (${grupo.paralelo})`;
+    if (grupo.especialidad) subtitulo += ` - ${grupo.especialidad}`;
+    if (grupo.profesor) subtitulo += ` | Docente: ${grupo.profesor}`;
+    return subtitulo;
+}
+
+function nombreArchivoAlerta(titulo) {
+    const fecha = new Date().toISOString().slice(0, 10);
+    const base = titulo.toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    return `${base}_${fecha}`;
+}
+
+// PDF con texto real (jsPDF + autoTable): sin capturas, filas completas,
+// encabezado repetido en cada página y numeración
+function exportarPDFAlertas(tablaId, titulo) {
+    const datos = datosTablaAlerta(tablaId);
+    if (!datos) return;
+    const J = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    if (!J) { showNotification('Libreria PDF no cargada. Recargue la pagina (Ctrl+F5).', 'danger'); return; }
+
+    const doc = new J({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+    if (typeof doc.autoTable !== 'function') { showNotification('Libreria de tablas PDF no cargada. Recargue la pagina (Ctrl+F5).', 'danger'); return; }
+    const ancho = doc.internal.pageSize.getWidth();
+    const fecha = new Date().toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
+
+    // Encabezado del documento
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.text(titulo, ancho / 2, 14, { align: 'center' });
+    const subtitulo = subtituloGrupoAlerta();
+    if (subtitulo) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.text(subtitulo, ancho / 2, 20, { align: 'center' });
+    }
+    doc.setFontSize(8.5);
+    doc.setTextColor(100);
+    doc.text(`Generado: ${fecha}`, ancho / 2, subtitulo ? 25 : 20, { align: 'center' });
+    doc.setTextColor(0);
+
+    const cuerpo = datos.filas.length > 0
+        ? datos.filas
+        : [datos.encabezados.map((h, i) => (i === 0 ? (datos.mensajeVacio || 'Sin datos') : ''))];
+
+    doc.autoTable({
+        head: [datos.encabezados],
+        body: cuerpo,
+        startY: 30,
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2, overflow: 'linebreak', lineColor: [180, 180, 180], lineWidth: 0.1 },
+        headStyles: { fillColor: [33, 37, 41], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'left' },
+        alternateRowStyles: { fillColor: [245, 246, 248] },
+        margin: { top: 30, left: 8, right: 8, bottom: 14 }
+    });
+
+    // Numeración de páginas
+    const totalPaginas = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPaginas; p++) {
+        doc.setPage(p);
+        doc.setFontSize(8);
+        doc.setTextColor(120);
+        doc.text(`Página ${p} de ${totalPaginas}`, ancho - 10, doc.internal.pageSize.getHeight() - 6, { align: 'right' });
+        doc.setTextColor(0);
+    }
+
+    const blob = doc.output('blob');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivoAlerta(titulo) + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// Word (.doc) editable con la misma información
+function exportarWordAlertas(tablaId, titulo) {
+    const datos = datosTablaAlerta(tablaId);
+    if (!datos) return;
+    const escapar = t => String(t)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const subtitulo = subtituloGrupoAlerta();
+    const fecha = new Date().toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
+
+    const encabezado = datos.encabezados.map(h => `<th>${escapar(h)}</th>`).join('');
+    const filas = (datos.filas.length > 0
+        ? datos.filas
+        : [datos.encabezados.map((h, i) => (i === 0 ? (datos.mensajeVacio || 'Sin datos') : ''))])
+        .map((f, i) => {
+            const celdas = f.map(c => `<td>${escapar(c)}</td>`).join('');
+            return `<tr style="background:${i % 2 ? '#f5f6f8' : '#ffffff'};">${celdas}</tr>`;
+        }).join('');
+
+    const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<title>${escapar(titulo)}</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]-->
+<style>
+    @page { size: 29.7cm 21cm; margin: 1.2cm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #212529; }
+    h1 { font-size: 16pt; text-align: center; margin: 0 0 4pt; }
+    p.sub { text-align: center; font-size: 10pt; margin: 0 0 2pt; }
+    p.fecha { text-align: center; font-size: 9pt; color: #666; margin: 0 0 12pt; }
+    table { border-collapse: collapse; width: 100%; }
+    th { background: #212529; color: #ffffff; font-size: 9pt; text-align: left; padding: 4pt 5pt; border: 0.5pt solid #9aa0a6; }
+    td { font-size: 9pt; padding: 3pt 5pt; border: 0.5pt solid #b8bdc4; }
+</style>
+</head>
+<body>
+    <h1>${escapar(titulo)}</h1>
+    ${subtitulo ? `<p class="sub"><strong>${escapar(subtitulo)}</strong></p>` : ''}
+    <p class="fecha">Generado: ${escapar(fecha)}</p>
+    <table>
+        <thead><tr>${encabezado}</tr></thead>
+        <tbody>${filas}</tbody>
+    </table>
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivoAlerta(titulo) + '.doc';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 function generarWhatsApp(nombre, representante, telefono, tipo, detalle, profesor, materiaNombre, grupoNombre) {
